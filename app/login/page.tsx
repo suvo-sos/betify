@@ -5,20 +5,27 @@ import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { Button } from "@/components/ui/button";
 import { WalletPicker } from "@/components/wallet-picker";
+import { HeroField, useReducedMotion } from "@/components/hero-field";
 
 /**
- * /login — Tiger Trade hero screen. Clean bright-blue (#2391FF) page.
- * Logo small in the top-left corner; the centre is a hero: huge
- * headline "Bet on what you believe", subline, then Connect Wallet +
- * Skip as the hero CTAs. Connecting a wallet stores the login in D1
- * and enters the app; Skip enters without a wallet (paper trading).
- * Remembered per device so it only shows once.
+ * /login — Tiger Trade hero screen. Ported from the Onward Summit
+ * template's Hero: an interactive arrow glyph field (HeroField) over a
+ * deep-blue → Tiger Trade blue → lighter-blue gradient, with a huge
+ * letter-by-letter rise-in title. Logo stays small in the top-left
+ * corner. Connecting a wallet stores the login in D1 and enters the
+ * app; Skip enters without a wallet (paper trading). Remembered per
+ * device so it only shows once.
  */
+
+const TITLE_LINES = ["Bet on what", "you believe"];
+const TAGLINE = "Type a belief. Get a trade. Prediction markets on Solana.";
+
 export default function Login() {
   const router = useRouter();
   const { connected, publicKey, wallet } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [recorded, setRecorded] = useState(false);
+  const reduced = useReducedMotion();
 
   const enter = useCallback(() => {
     try {
@@ -57,12 +64,30 @@ export default function Login() {
     enter();
   }, [connected, publicKey, wallet, recorded, enter]);
 
+  // Global char index across title lines, for the rise-in stagger.
+  let charIndex = 0;
+
   return (
-    <div
-      className="fixed inset-0 z-40 flex flex-col px-6"
-      style={{ background: "#2391FF" }}
-    >
-      <div className="flex w-full items-center gap-2 pt-6">
+    <div className="tt-hero fixed inset-0 z-40">
+      <style>{`
+        .tt-hero{position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;cursor:crosshair}
+        .tt-hero-bg{position:absolute;inset:0;z-index:-2;background:radial-gradient(ellipse 34% 30% at 50% 47%,rgba(90,168,255,.55) 0%,transparent 100%),linear-gradient(180deg,#0A2A6B 0%,#123F8F 16%,#2391FF 40%,#3D9BFF 60%,#5AA8FF 100%)}
+        .tt-hero-field{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+        .tt-hero-canvas{display:block;max-width:none;position:absolute;left:0;top:0}
+        .tt-hero-copy{position:relative;text-align:center;color:#fff;pointer-events:none}
+        .tt-hero-title{display:flex;flex-direction:column;align-items:center;font-size:clamp(48px,9vw,120px);font-weight:800;letter-spacing:-.055em;line-height:.98;padding-bottom:.06em;text-shadow:0 10px 50px rgba(10,42,107,.45)}
+        .tt-hero-title-line{display:flex;justify-content:center}
+        .tt-hero-title-ch{display:inline-block;animation:tt-rise-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 55ms + 120ms)}
+        .tt-hero-tagline{margin-top:clamp(4px,1vw,10px);font-size:clamp(18px,1.95vw,24px);font-weight:500;letter-spacing:-.02em;line-height:1.22;text-shadow:0 2px 20px rgba(10,42,107,.5)}
+        .tt-hero-tag-line{display:block;animation:tt-rise-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 90ms + 520ms)}
+        .tt-hero-ctas{pointer-events:auto}
+        @keyframes tt-rise-in{from{opacity:0;transform:translateY(.35em);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+      `}</style>
+
+      <div className="tt-hero-bg" aria-hidden="true" />
+      <HeroField glyph="arrow" light="#DBE6FF" dark="#1A5FCC" reduced={reduced} />
+
+      <div className="relative flex w-full items-center gap-2 px-6 pt-6">
         <img
           src="/tiger-trade-mark-white.svg"
           alt=""
@@ -73,17 +98,33 @@ export default function Login() {
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-2 text-center">
-        <h1 className="text-6xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-7xl">
-          Bet on what
-          <br />
-          you believe
+      <div className="tt-hero-copy flex min-h-0 flex-1 flex-col items-center justify-center px-5">
+        <h1 className="tt-hero-title" aria-label="Bet on what you believe">
+          {TITLE_LINES.map((line, li) => (
+            <span key={li} className="tt-hero-title-line">
+              {Array.from(line).map((ch) => {
+                const i = charIndex++;
+                return (
+                  <span
+                    key={i}
+                    className="tt-hero-title-ch"
+                    style={{ "--i": i } as React.CSSProperties}
+                    aria-hidden="true"
+                  >
+                    {ch === " " ? "\u00a0" : ch}
+                  </span>
+                );
+              })}
+            </span>
+          ))}
         </h1>
-        <p className="mt-5 max-w-sm text-lg font-medium text-white/85">
-          Type a belief. Get a trade. Prediction markets on Solana.
+        <p className="tt-hero-tagline">
+          <span className="tt-hero-tag-line" style={{ "--i": 0 } as React.CSSProperties}>
+            {TAGLINE}
+          </span>
         </p>
 
-        <div className="mt-10 flex w-full max-w-sm flex-col items-center gap-3">
+        <div className="tt-hero-ctas mt-10 flex w-full max-w-sm flex-col items-center gap-3">
           <Button
             type="button"
             size="lg"

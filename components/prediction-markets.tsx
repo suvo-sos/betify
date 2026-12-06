@@ -43,6 +43,7 @@ import {
   type MarketPosition,
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
+import { gatekeepMarket } from "@/lib/gatekeeper";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 20_000; // public devnet RPC rate-limits: poll >= 15s
@@ -91,6 +92,11 @@ export function PredictionMarkets() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSig, setCreateSig] = useState<string | null>(null);
   const [createMarketId, setCreateMarketId] = useState<number | null>(null);
+  // Gatekeeper: an independent AI reviews the question before anything
+  // goes on-chain. True while it is checking, and the rejection reason
+  // when it says no.
+  const [gateChecking, setGateChecking] = useState(false);
+  const [gateRejection, setGateRejection] = useState<string | null>(null);
 
   // Claim / resolve
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -250,6 +256,26 @@ export function PredictionMarkets() {
     setCreateError(null);
     setCreateSig(null);
     setCreateMarketId(null);
+    setGateRejection(null);
+    // 1) Gatekeeper first: an independent AI reads the question and
+    // only clear, verifiable YES/NO markets go on-chain. A rejection
+    // stops here — nothing is created.
+    setGateChecking(true);
+    const verdict = await gatekeepMarket(name);
+    setGateChecking(false);
+    if (!verdict.approved) {
+      setGateRejection(verdict.reason);
+      setCreateBusy(false);
+      return;
+    }
+    // 2) SOL check, then create on-chain.
+    if (burner.balances !== null && burner.balances.sol < 0.05) {
+      setCreateError(
+        "Creating a market costs ~0.04 SOL in fees — not enough SOL in the test wallet.",
+      );
+      setCreateBusy(false);
+      return;
+    }
     try {
       const res = await burnerClient.send.createMarket({
         name,
@@ -711,7 +737,10 @@ export function PredictionMarkets() {
                 </label>
                 <Input
                   value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
+                  onChange={(e) => {
+                    setQuestion(e.target.value);
+                    setGateRejection(null);
+                  }}
                   placeholder="Will SOL be above $70 by Friday?"
                   maxLength={64}
                 />
@@ -763,6 +792,17 @@ export function PredictionMarkets() {
               {createError ? (
                 <p className="text-sm text-destructive">{createError}</p>
               ) : null}
+              {gateChecking ? (
+                <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Loader2Icon className="size-4 animate-spin" />
+                  Gatekeeper is reviewing your market…
+                </p>
+              ) : null}
+              {gateRejection ? (
+                <p className="text-sm text-destructive">
+                  Gatekeeper rejected this market: {gateRejection}
+                </p>
+              ) : null}
               {createSig ? (
                 <p className="text-sm text-muted-foreground">
                   Market created{createMarketId !== null ? ` (#${createMarketId})` : ""} —{" "}
@@ -793,11 +833,13 @@ export function PredictionMarkets() {
                 onClick={() => void createMarket()}
               >
                 {createBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
-                {!burnerReady
-                  ? "Setting up test wallet…"
-                  : burner.balances !== null && burner.balances.sol < 0.05
-                    ? "Create market — needs SOL"
-                    : "Create market"}
+                {gateChecking
+                  ? "Gatekeeper is reviewing…"
+                  : !burnerReady
+                    ? "Setting up test wallet…"
+                    : burner.balances !== null && burner.balances.sol < 0.05
+                      ? "Create market — needs SOL"
+                      : "Create market"}
               </Button>
             </div>
           </DialogContent>

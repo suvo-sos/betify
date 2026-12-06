@@ -71,8 +71,8 @@ export function InstallAppButton({ variant }: { variant: "row" | "button" }) {
   if (variant === "row") {
     return (
       <div>
-        <Button type="button" variant="ghost" className="h-10 w-full justify-start gap-3 px-3 text-sm" onClick={() => void onClick()}>
-          <HugeIcon icon={Download01Icon} size={16} />
+        <Button type="button" variant="ghost" className="h-[3.25rem] w-full justify-start gap-3 px-3 text-[1.1375rem]" onClick={() => void onClick()}>
+          <HugeIcon icon={Download01Icon} size={21} />
           Install app
         </Button>
         {showSteps && <div className="px-3 pb-2 text-xs text-muted-foreground">{steps}</div>}

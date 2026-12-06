@@ -10,5 +10,7 @@ type Props = {
 } & Omit<ComponentPropsWithoutRef<typeof HugeiconsIcon>, "icon" | "size" | "className">;
 
 export function HugeIcon({ icon, size = 18, className, ...rest }: Props) {
-  return <HugeiconsIcon icon={icon} size={size} className={className} {...rest} />;
+  // 1.3× to match the global +30% UI scale (root font-size in globals.css);
+  // SVG width/height are px numbers, so they don't follow rem growth.
+  return <HugeiconsIcon icon={icon} size={Math.round(size * 1.3)} className={className} {...rest} />;
 }

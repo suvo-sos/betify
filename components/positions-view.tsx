@@ -262,34 +262,34 @@ export function PositionsView({
         <div className="mb-3 grid grid-cols-3 gap-2">
           <Card className="py-0">
             <CardContent className="px-3 py-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Total P&L</div>
+              <div className="text-[14.3px] font-medium text-muted-foreground">Total P&L</div>
               <div className={cn("text-lg font-bold tabular-nums", grandPnl >= 0 ? "text-emerald-600" : "text-red-500")}>
                 {grandPnl >= 0 ? "+" : ""}
                 {fmtUsd(grandPnl)}
               </div>
-              <div className="text-[11px] text-muted-foreground">mUSDC ≈ USD</div>
+              <div className="text-[14.3px] text-muted-foreground">mUSDC ≈ USD</div>
             </CardContent>
           </Card>
           <Card className="py-0">
             <CardContent className="px-3 py-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Predictions</div>
+              <div className="text-[14.3px] font-medium text-muted-foreground">Predictions</div>
               <div className={cn("text-lg font-bold tabular-nums", predValuation.pnl >= 0 ? "text-emerald-600" : "text-red-500")}>
                 {predValuation.pnl >= 0 ? "+" : ""}
                 {fmtUsd(predValuation.pnl)}
               </div>
-              <div className="text-[11px] tabular-nums text-muted-foreground">
+              <div className="text-[14.3px] tabular-nums text-muted-foreground">
                 value {fmtUsd(predValuation.value)}
               </div>
             </CardContent>
           </Card>
           <Card className="py-0">
             <CardContent className="px-3 py-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Perps</div>
+              <div className="text-[14.3px] font-medium text-muted-foreground">Perps</div>
               <div className={cn("text-lg font-bold tabular-nums", perpValuation.pnl >= 0 ? "text-emerald-600" : "text-red-500")}>
                 {perpValuation.pnl >= 0 ? "+" : ""}
                 {fmtUsd(perpValuation.pnl)}
               </div>
-              <div className="text-[11px] tabular-nums text-muted-foreground">
+              <div className="text-[14.3px] tabular-nums text-muted-foreground">
                 value {fmtUsd(perpValuation.value)}
               </div>
             </CardContent>

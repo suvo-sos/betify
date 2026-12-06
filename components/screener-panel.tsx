@@ -194,7 +194,7 @@ export function ScreenerPanel({ onSelect }: { onSelect?: (symbol: string) => voi
       )}
       {rows !== null && rows.length > 0 && (
         <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[832px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
                 <th className="px-3 py-2 font-medium">Symbol</th>
@@ -217,7 +217,7 @@ export function ScreenerPanel({ onSelect }: { onSelect?: (symbol: string) => voi
                   )}
                 >
                   <td className="px-3 py-2 font-medium">{r.symbol}</td>
-                  <td className="max-w-[220px] truncate px-3 py-2 text-muted-foreground">
+                  <td className="max-w-[286px] truncate px-3 py-2 text-muted-foreground">
                     {r.name ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtPrice(r.price)}</td>
@@ -238,7 +238,7 @@ export function ScreenerPanel({ onSelect }: { onSelect?: (symbol: string) => voi
           </table>
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[14.3px] text-muted-foreground">
         Yahoo Finance data, delayed ~15 min · market caps are in the quote currency
       </p>
     </div>

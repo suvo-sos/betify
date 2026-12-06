@@ -77,7 +77,7 @@ export function PriceAlertsPanel({ symbol }: { symbol: string }) {
           Add
         </button>
       </div>
-      {error && <div className="mt-1.5 text-[11px] text-red-600">{error}</div>}
+      {error && <div className="mt-1.5 text-[14.3px] text-red-600">{error}</div>}
 
       {mine.length === 0 ? (
         <div className="mt-3 text-xs text-muted-foreground">No alerts for {sym} yet.</div>
@@ -92,7 +92,7 @@ export function PriceAlertsPanel({ symbol }: { symbol: string }) {
                 {new Date(a.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
               </span>
               {a.triggered && (
-                <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Triggered</span>
+                <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[13px] font-medium text-muted-foreground">Triggered</span>
               )}
               <button
                 type="button"
@@ -107,7 +107,7 @@ export function PriceAlertsPanel({ symbol }: { symbol: string }) {
         </ul>
       )}
 
-      <div className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+      <div className="mt-3 text-[14.3px] leading-relaxed text-muted-foreground">
         Alerts fire while this app is open.
       </div>
     </div>

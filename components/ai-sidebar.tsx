@@ -1115,13 +1115,13 @@ export function AiSidebar({
                               >
                                 <StockLogo symbol={s.symbol} name={s.name} domain={s.domain} size={20} />
                                 <span className="min-w-0 flex-1 truncate text-sm">{s.name}</span>
-                                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{s.symbol}</span>
+                                <span className="shrink-0 font-mono text-[14.3px] text-muted-foreground">{s.symbol}</span>
                               </button>
                             ))
                           )}
                         </div>
                         {atSearching && atItems.length > 0 && (
-                          <div className="border-t border-border px-2 py-1.5 text-center text-[11px] text-muted-foreground">
+                          <div className="border-t border-border px-2 py-1.5 text-center text-[14.3px] text-muted-foreground">
                             Searching…
                           </div>
                         )}
@@ -1131,7 +1131,7 @@ export function AiSidebar({
                       <div className="flex items-start gap-2 border-b border-border px-3 py-2">
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-xs font-medium text-foreground">{attachment.title}</div>
-                          <div className="truncate text-[11px] text-muted-foreground">
+                          <div className="truncate text-[14.3px] text-muted-foreground">
                             {[attachment.publisher, attachment.publishedAt ? new Date(attachment.publishedAt).toLocaleDateString() : null].filter(Boolean).join(" · ")}
                           </div>
                         </div>
@@ -1179,7 +1179,7 @@ export function AiSidebar({
                       }}
                       onBlur={() => setAtOpen(false)}
                       placeholder={agent.placeholder}
-                      className="max-h-40 min-h-[44px] resize-none border-0 bg-transparent px-4 py-3 text-sm shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
+                      className="max-h-40 min-h-[57.2px] resize-none border-0 bg-transparent px-4 py-3 text-sm shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
                     />
                     <div className="flex items-center gap-1 px-2 pb-2">
                         <ModelSelector open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
@@ -1190,7 +1190,7 @@ export function AiSidebar({
                               size="sm"
                               aria-label="Choose model"
                               title={model}
-                              className={cn("h-8 min-w-0 max-w-[140px] shrink px-2 text-xs font-normal sm:max-w-[200px]", modelPickerOpen && "bg-accent")}
+                              className={cn("h-8 min-w-0 max-w-[182px] shrink px-2 text-xs font-normal sm:max-w-[260px]", modelPickerOpen && "bg-accent")}
                             >
                               <span className="min-w-0 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,black_70%,transparent_100%)]">{modelName}</span>
                               <HugeIcon icon={ChevronDownIcon} size={14} className="shrink-0 text-muted-foreground" />

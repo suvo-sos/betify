@@ -17,7 +17,10 @@
 // proxy.ts is unaffected — the worker only ever runs on a device that could
 // already load the (locked) page, and `/api/my-ip` passes through untouched.
 
-const CACHE = "stock-v1";
+// Bump this when the fetch/caching strategy changes: activation deletes every
+// older cache, which also evicts stale `/_next/static` chunks that would
+// otherwise hydrate against fresh server HTML (a hydration mismatch).
+const CACHE = "stock-v2";
 
 // App shell precached on install. Added one by one (not `cache.addAll`): a
 // single missing file — e.g. the manifest before it ships, or an icon —

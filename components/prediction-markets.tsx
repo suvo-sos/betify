@@ -440,13 +440,13 @@ export function PredictionMarkets() {
                     </div>
                     <div className="mb-2 flex gap-2">
                       <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-center">
-                        <span className="block text-[11px] font-medium text-emerald-600">YES</span>
+                        <span className="block text-[14.3px] font-medium text-emerald-600">YES</span>
                         <span className="block text-base font-bold tabular-nums text-emerald-600">
                           {yesPct}%
                         </span>
                       </span>
                       <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-1.5 text-center">
-                        <span className="block text-[11px] font-medium text-red-500">NO</span>
+                        <span className="block text-[14.3px] font-medium text-red-500">NO</span>
                         <span className="block text-base font-bold tabular-nums text-red-500">
                           {noPct}%
                         </span>

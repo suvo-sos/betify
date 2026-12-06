@@ -124,7 +124,7 @@ export function PortfolioView() {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {summary.map((s) => (
           <div key={s.label} className="rounded-xl border border-border bg-card p-3">
-            <div className="text-[11px] text-muted-foreground">{s.label}</div>
+            <div className="text-[14.3px] text-muted-foreground">{s.label}</div>
             <div className={cn("text-lg font-bold", s.tone)}>{s.value}</div>
           </div>
         ))}
@@ -167,7 +167,7 @@ export function PortfolioView() {
           <p className="mt-2 text-sm text-muted-foreground">No holdings yet.</p>
         ) : (
           <div className="mt-2 overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[832px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border bg-card text-xs text-muted-foreground">
                   <th className="px-3 py-2 font-medium">Symbol</th>
@@ -220,7 +220,7 @@ export function PortfolioView() {
               <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-card px-3 py-2 text-sm">
                 <span
                   className={cn(
-                    "inline-flex w-12 justify-center rounded px-1.5 py-0.5 text-[11px] font-bold",
+                    "inline-flex w-12 justify-center rounded px-1.5 py-0.5 text-[14.3px] font-bold",
                     t.side === "buy" ? "bg-green-600/15 text-green-600" : "bg-red-600/15 text-red-600",
                   )}
                 >

@@ -171,7 +171,7 @@ export function StockSearch({
             placeholder="Search stocks, tickers, companies, or indices…"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/45"
           />
-          <kbd className="hidden shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">ESC</kbd>
+          <kbd className="hidden shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground sm:inline-block">ESC</kbd>
         </div>
         <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
           <span className="text-xs text-muted-foreground">
@@ -229,7 +229,7 @@ export function StockSearch({
             );
           })}
         </ul>
-        <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+        <p className="border-t border-border px-3 py-2 text-[14.3px] text-muted-foreground">
           {query.trim()
             ? liveOk === false
               ? "Yahoo search unavailable — showing local list only"

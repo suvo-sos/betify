@@ -211,7 +211,7 @@ export function StockLogo({
     return (
       <span
         className={cn(
-          "inline-flex shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold shadow-sm ring-1 ring-black/5",
+          "inline-flex shrink-0 items-center justify-center rounded-lg text-[14.3px] font-semibold shadow-sm ring-1 ring-black/5",
           className,
         )}
         style={{ width: size, height: size, backgroundColor: bg, color: fg }}

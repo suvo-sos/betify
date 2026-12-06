@@ -1246,14 +1246,14 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-x-1.5 sm:gap-x-2">
             <span className="min-w-0 truncate text-xs font-semibold sm:text-sm">{stock?.name ?? symbol}</span>
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground sm:text-xs">{symbol}</span>
+            <span className="shrink-0 font-mono text-[13px] text-muted-foreground sm:text-xs">{symbol}</span>
             <span className="shrink-0 font-mono text-xs font-semibold text-foreground sm:text-sm">{formatPrice(stats?.last, stats?.currency)}</span>
-            <span className={cn("shrink-0 font-mono text-[10px] font-medium sm:text-xs", up ? "text-green-600" : "text-red-600")}>
+            <span className={cn("shrink-0 font-mono text-[13px] font-medium sm:text-xs", up ? "text-green-600" : "text-red-600")}>
               {up ? "+" : ""}{formatPrice(activeChange, "")} ({up ? "+" : ""}{activeChangePct.toFixed(2)}%)
             </span>
           </div>
           {activeCandle && (
-            <div className="flex items-center gap-x-2 overflow-hidden whitespace-nowrap text-[10px] sm:gap-x-3 sm:text-[11px]">
+            <div className="flex items-center gap-x-2 overflow-hidden whitespace-nowrap text-[13px] sm:gap-x-3 sm:text-[14.3px]">
               <span className="text-muted-foreground">O <span className="font-mono text-foreground">{formatPrice(activeCandle.o, "")}</span></span>
               <span className="text-muted-foreground">H <span className="font-mono text-foreground">{formatPrice(activeCandle.h, "")}</span></span>
               <span className="text-muted-foreground">L <span className="font-mono text-foreground">{formatPrice(activeCandle.l, "")}</span></span>
@@ -1284,7 +1284,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
               onClick={() => setMenu(menu === "time" ? null : "time")}
               aria-haspopup="menu"
               aria-expanded={menu === "time"}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium hover:bg-secondary sm:px-2 sm:py-1 sm:text-xs"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[14.3px] font-medium hover:bg-secondary sm:px-2 sm:py-1 sm:text-xs"
             >
               {tf}
               <ChevronDownIcon size={13} className={cn("transition-transform", menu === "time" && "rotate-180")} />
@@ -1316,7 +1316,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
               onClick={() => setMenu(menu === "chart" ? null : "chart")}
               aria-haspopup="menu"
               aria-expanded={menu === "chart"}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium hover:bg-secondary sm:px-2 sm:py-1 sm:text-xs"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[14.3px] font-medium hover:bg-secondary sm:px-2 sm:py-1 sm:text-xs"
             >
               {CHART_TYPES.find((t) => t.id === chartType)?.label ?? "Candles"}
               <ChevronDownIcon size={13} className={cn("transition-transform", menu === "chart" && "rotate-180")} />
@@ -1325,7 +1325,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
               <>
                 <button type="button" aria-label="Close menu" className="fixed inset-0 z-40 cursor-default" onClick={() => setMenu(null)} />
                 <div role="menu" className="absolute right-0 top-full z-50 mt-1 max-h-[80vh] w-48 overflow-y-auto rounded-xl border border-border bg-popover py-1 text-popover-foreground shadow-xl">
-                  <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Type</div>
+                  <div className="px-3 pb-1 pt-2 text-[14.3px] font-semibold uppercase tracking-wide text-muted-foreground">Type</div>
                   {CHART_TYPES.map((t) => (
                     <button
                       key={t.id}
@@ -1340,7 +1340,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                     </button>
                   ))}
                   <div className="mx-2 my-1 border-t border-border" />
-                  <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Indicators</div>
+                  <div className="px-3 pb-1 pt-2 text-[14.3px] font-semibold uppercase tracking-wide text-muted-foreground">Indicators</div>
                   {[
                     { label: "SMA 20", on: sma20, toggle: () => setSma20((v) => !v) },
                     { label: "SMA 50", on: sma50, toggle: () => setSma50((v) => !v) },
@@ -1363,7 +1363,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                     </button>
                   ))}
                   <div className="mx-2 my-1 border-t border-border" />
-                  <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Volume</div>
+                  <div className="px-3 pb-1 pt-2 text-[14.3px] font-semibold uppercase tracking-wide text-muted-foreground">Volume</div>
                   <button
                     type="button"
                     role="menuitemcheckbox"
@@ -1375,7 +1375,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                     Vol
                   </button>
                   <div className="mx-2 my-1 border-t border-border" />
-                  <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Compare</div>
+                  <div className="px-3 pb-1 pt-2 text-[14.3px] font-semibold uppercase tracking-wide text-muted-foreground">Compare</div>
                   <div className="flex items-center gap-1.5 px-3 py-1">
                     <input
                       type="text"
@@ -1411,10 +1411,10 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                     </div>
                   ))}
                   {compareSymbols.length >= 3 && (
-                    <div className="px-3 py-1 text-[11px] text-muted-foreground">Max 3 compare symbols.</div>
+                    <div className="px-3 py-1 text-[14.3px] text-muted-foreground">Max 3 compare symbols.</div>
                   )}
                   {compareUnavailable.length > 0 && (
-                    <div className="px-3 py-1 text-[11px] text-muted-foreground">
+                    <div className="px-3 py-1 text-[14.3px] text-muted-foreground">
                       {compareUnavailable.join(", ")} unavailable
                     </div>
                   )}
@@ -1428,7 +1428,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
               onClick={() => setMenu(menu === "more" ? null : "more")}
               aria-haspopup="menu"
               aria-expanded={menu === "more"}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium hover:bg-secondary sm:px-2 sm:py-1 sm:text-xs"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[14.3px] font-medium hover:bg-secondary sm:px-2 sm:py-1 sm:text-xs"
             >
               More
               <ChevronDownIcon size={13} className={cn("transition-transform", menu === "more" && "rotate-180")} />
@@ -1533,7 +1533,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                 onClick={() => setActiveNews(null)}
               />
               <div
-                className="absolute z-30 w-[340px] max-h-[320px] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl flex flex-col"
+                className="absolute z-30 w-[442px] max-h-[416px] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl flex flex-col"
                 style={{ left, top }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
@@ -1543,8 +1543,8 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                     <div className="text-xs font-semibold">News & Trade Data</div>
                     <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary" onClick={() => setActiveNews(null)} aria-label="Close">×</button>
                   </div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">{formatHoverTime(c.t, tf)}</div>
-                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+                  <div className="mt-1 text-[14.3px] text-muted-foreground">{formatHoverTime(c.t, tf)}</div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[14.3px]">
                     <div className="text-muted-foreground">O <span className="font-mono text-foreground">{formatPrice(c.o, "")}</span></div>
                     <div className="text-muted-foreground">H <span className="font-mono text-foreground">{formatPrice(c.h, "")}</span></div>
                     <div className="text-muted-foreground">L <span className="font-mono text-foreground">{formatPrice(c.l, "")}</span></div>
@@ -1562,13 +1562,13 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                         </a>
                         <button
                           type="button"
-                          className="shrink-0 inline-flex h-7 items-center rounded-md border border-input bg-background px-2 text-[11px] font-medium hover:bg-secondary"
+                          className="shrink-0 inline-flex h-7 items-center rounded-md border border-input bg-background px-2 text-[14.3px] font-medium hover:bg-secondary"
                           onClick={() => onAttachNews?.(item)}
                         >
                           AI
                         </button>
                       </div>
-                      <div className="mt-1 text-[11px] text-muted-foreground">
+                      <div className="mt-1 text-[14.3px] text-muted-foreground">
                         {[item.publisher, item.publishedAt ? new Date(item.publishedAt).toLocaleString() : null].filter(Boolean).join(" · ")}
                       </div>
                       {item.preview && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{item.preview}</p>}
@@ -1594,7 +1594,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                 onClick={() => setActiveFinance(null)}
               />
               <div
-                className="absolute z-30 w-[320px] rounded-xl border border-pink-500/30 bg-popover p-3 text-popover-foreground shadow-xl"
+                className="absolute z-30 w-[416px] rounded-xl border border-pink-500/30 bg-popover p-3 text-popover-foreground shadow-xl"
                 style={{ left, top }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
@@ -1602,7 +1602,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-pink-500">{f.period} Financials</div>
-                    <div className="text-[11px] text-muted-foreground">{f.endDate ? new Date(f.endDate).toLocaleDateString() : "—"}</div>
+                    <div className="text-[14.3px] text-muted-foreground">{f.endDate ? new Date(f.endDate).toLocaleDateString() : "—"}</div>
                   </div>
                   <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary" onClick={() => setActiveFinance(null)} aria-label="Close">×</button>
                 </div>
@@ -1655,7 +1655,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                   type="button"
                   onClick={() => setTradeMode("shares")}
                   className={cn(
-                    "rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                    "rounded px-2 py-1 text-[14.3px] font-medium transition-colors",
                     tradeMode === "shares" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -1665,7 +1665,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
                   type="button"
                   onClick={() => setTradeMode("amount")}
                   className={cn(
-                    "rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                    "rounded px-2 py-1 text-[14.3px] font-medium transition-colors",
                     tradeMode === "amount" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -1737,7 +1737,7 @@ export function TerminalChart({ symbol, stock: stockProp, tf: controlledTf, onTf
             <div
               role="status"
               className={cn(
-                "max-w-[260px] rounded-md border px-2 py-1 text-[11px] font-medium shadow-md",
+                "max-w-[338px] rounded-md border px-2 py-1 text-[14.3px] font-medium shadow-md",
                 tradeNotice.ok
                   ? "border-green-600/40 bg-green-600 text-white"
                   : "border-red-600/40 bg-red-600 text-white",

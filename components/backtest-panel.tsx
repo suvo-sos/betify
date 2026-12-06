@@ -161,7 +161,7 @@ export function BacktestPanel({ symbol, tf }: { symbol: string; tf: TF }) {
         <h3 className="text-sm font-semibold">
           Backtest — {symbol} <span className="font-mono text-xs text-muted-foreground">{tf} · SMA crossover, long-only</span>
         </h3>
-        <span className="text-[11px] text-muted-foreground">Starting cash {formatInr(PAPER_STARTING_CASH_INR)} · no fees</span>
+        <span className="text-[14.3px] text-muted-foreground">Starting cash {formatInr(PAPER_STARTING_CASH_INR)} · no fees</span>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
@@ -202,33 +202,33 @@ export function BacktestPanel({ symbol, tf }: { symbol: string; tf: TF }) {
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             <div className="rounded-lg border border-border bg-background p-3">
-              <div className="text-[11px] text-muted-foreground">Total return</div>
+              <div className="text-[14.3px] text-muted-foreground">Total return</div>
               <div className={cn("text-base font-bold", result.totalReturn >= 0 ? "text-green-600" : "text-red-600")}>
                 {formatPct(result.totalReturn)}
               </div>
             </div>
             <div className="rounded-lg border border-border bg-background p-3">
-              <div className="text-[11px] text-muted-foreground">Final value</div>
+              <div className="text-[14.3px] text-muted-foreground">Final value</div>
               <div className="text-base font-bold">{formatInr(result.finalValue)}</div>
             </div>
             <div className="rounded-lg border border-border bg-background p-3">
-              <div className="text-[11px] text-muted-foreground">Trades</div>
+              <div className="text-[14.3px] text-muted-foreground">Trades</div>
               <div className="text-base font-bold">{result.trades.length}</div>
-              <div className="text-[11px] text-muted-foreground">{result.closedTrades} closed</div>
+              <div className="text-[14.3px] text-muted-foreground">{result.closedTrades} closed</div>
             </div>
             <div className="rounded-lg border border-border bg-background p-3">
-              <div className="text-[11px] text-muted-foreground">Win rate</div>
+              <div className="text-[14.3px] text-muted-foreground">Win rate</div>
               <div className="text-base font-bold">
                 {result.winRate != null ? `${result.winRate.toFixed(1)}%` : "—"}
               </div>
-              <div className="text-[11px] text-muted-foreground">closed trades only</div>
+              <div className="text-[14.3px] text-muted-foreground">closed trades only</div>
             </div>
             <div className="rounded-lg border border-border bg-background p-3">
-              <div className="text-[11px] text-muted-foreground">Buy &amp; hold</div>
+              <div className="text-[14.3px] text-muted-foreground">Buy &amp; hold</div>
               <div className={cn("text-base font-bold", result.buyHold != null && (result.buyHold >= 0 ? "text-green-600" : "text-red-600"))}>
                 {result.buyHold != null ? formatPct(result.buyHold) : "—"}
               </div>
-              <div className="text-[11px] text-muted-foreground">same period</div>
+              <div className="text-[14.3px] text-muted-foreground">same period</div>
             </div>
           </div>
 
@@ -258,7 +258,7 @@ export function BacktestPanel({ symbol, tf }: { symbol: string; tf: TF }) {
                   ),
                 )}
               </svg>
-              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[14.3px] text-muted-foreground">
                 <span><span className="text-green-600">▲</span> Buy</span>
                 <span><span className="text-red-600">▼</span> Sell</span>
                 <span><span className="text-amber-500">—</span> SMA {fast}</span>
@@ -278,7 +278,7 @@ export function BacktestPanel({ symbol, tf }: { symbol: string; tf: TF }) {
                   <li key={`${t.date}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
                     <span
                       className={cn(
-                        "inline-flex w-12 justify-center rounded px-1.5 py-0.5 text-[11px] font-bold",
+                        "inline-flex w-12 justify-center rounded px-1.5 py-0.5 text-[14.3px] font-bold",
                         t.side === "buy" ? "bg-green-600/15 text-green-600" : "bg-red-600/15 text-red-600",
                       )}
                     >

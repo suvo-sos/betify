@@ -794,12 +794,12 @@ export function TerminalCanvas({
           tabIndex={0}
           onPointerDown={useDrag("stock", card.id)}
           onKeyDown={(e) => { if (e.key === "Enter") { const pos = clampToCanvas(card.x + STOCK_W + 12, card.y, 240, 380); setPopup({ stock: card.stock, x: pos.x, y: pos.y }); } }}
-          className="absolute flex h-[56px] cursor-grab items-center gap-2 rounded-lg border border-border bg-card px-1.5 py-1 shadow-sm select-none transition-[box-shadow,border-color] duration-150 hover:border-foreground/20 hover:shadow-md active:cursor-grabbing"
+          className="absolute flex h-[72.8px] cursor-grab items-center gap-2 rounded-lg border border-border bg-card px-1.5 py-1 shadow-sm select-none transition-[box-shadow,border-color] duration-150 hover:border-foreground/20 hover:shadow-md active:cursor-grabbing"
           style={{ left: card.x, top: card.y, width: STOCK_W, zIndex: card.z, touchAction: "none" }}
         >
           <StockLogo symbol={card.stock.symbol} name={card.stock.name} domain={card.stock.domain} size={48} className="h-12 w-12 rounded-md" />
           <span className="min-w-0 flex-1 py-0.5">
-            <span className="block truncate text-[15px] font-semibold leading-tight">{card.stock.name}</span>
+            <span className="block truncate text-[19.5px] font-semibold leading-tight">{card.stock.name}</span>
             <span className="block truncate font-mono text-xs text-muted-foreground leading-tight">{card.stock.symbol}</span>
           </span>
           <div className="flex shrink-0 items-center gap-0.5 pr-0.5">
@@ -844,7 +844,7 @@ export function TerminalCanvas({
               <StockLogo symbol={sc.stock.symbol} name={sc.stock.name} domain={sc.stock.domain} size={28} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold">{sc.stock.name}</div>
-                <div className="font-mono text-[11px] text-muted-foreground">{sc.stock.symbol} · {sc.stock.exchange}</div>
+                <div className="font-mono text-[14.3px] text-muted-foreground">{sc.stock.symbol} · {sc.stock.exchange}</div>
               </div>
               <button type="button" aria-label="Delete stats card" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); removeStatsCard(sc.id); }} className="rounded p-1 text-muted-foreground hover:bg-secondary">
                 <HugeIcon icon={Cancel01Icon} size={15} />
@@ -931,7 +931,7 @@ export function TerminalCanvas({
                     className="block rounded-md px-2 py-2 transition-colors hover:bg-secondary"
                   >
                     <div className="text-sm font-medium leading-snug text-foreground">{item.title}</div>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <div className="mt-1 flex items-center gap-2 text-[14.3px] text-muted-foreground">
                       {item.publisher && <span className="truncate">{item.publisher}</span>}
                       {item.publishedAt && (
                         <>
@@ -962,7 +962,7 @@ export function TerminalCanvas({
             <StockLogo symbol={cc.stock.symbol} name={cc.stock.name} domain={cc.stock.domain} size={28} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{cc.stock.name} Competitors</div>
-              <div className="font-mono text-[11px] text-muted-foreground">{cc.stock.symbol} · Top 10 direct</div>
+              <div className="font-mono text-[14.3px] text-muted-foreground">{cc.stock.symbol} · Top 10 direct</div>
             </div>
             <button
               type="button"
@@ -1005,9 +1005,9 @@ export function TerminalCanvas({
                     <StockLogo symbol={item.symbol} name={item.name} domain={item.domain} size={28} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{item.name}</span>
-                      <span className="block font-mono text-[11px] text-muted-foreground">{item.symbol} · {item.exchange}</span>
+                      <span className="block font-mono text-[14.3px] text-muted-foreground">{item.symbol} · {item.exchange}</span>
                     </span>
-                    <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Add</span>
+                    <span className="rounded border border-border px-1.5 py-0.5 text-[13px] font-medium text-muted-foreground">Add</span>
                   </button>
                 </li>
               ))}
@@ -1030,7 +1030,7 @@ export function TerminalCanvas({
             <StockLogo symbol={ic.stock.symbol} name={ic.stock.name} domain={ic.stock.domain} size={28} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{ic.stock.name}</div>
-              <div className="font-mono text-[11px] text-muted-foreground">{ic.stock.symbol} · {ic.stock.exchange}</div>
+              <div className="font-mono text-[14.3px] text-muted-foreground">{ic.stock.symbol} · {ic.stock.exchange}</div>
             </div>
             <button
               type="button"
@@ -1048,7 +1048,7 @@ export function TerminalCanvas({
             {!ic.loading && !ic.error && (
               <div className={cn("grid h-full min-h-0", isTouchLayout ? "grid-cols-1" : "grid-cols-[1fr_1fr]")}>
                 <div data-scroll className="min-h-0 overflow-y-auto border-r border-border px-3 py-3" style={{ touchAction: "pan-y" }}>
-                  <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <div className="mb-2 flex items-center gap-2 text-[14.3px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <HugeIcon icon={InformationCircleIcon} size={14} className="text-accent" />
                     About
                   </div>
@@ -1066,7 +1066,7 @@ export function TerminalCanvas({
                 </div>
 
                 <div data-scroll className="min-h-0 overflow-y-auto px-3 py-3" style={{ touchAction: "pan-y" }}>
-                  <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <div className="mb-2 flex items-center gap-2 text-[14.3px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <HugeIcon icon={PackageIcon} size={14} className="text-accent" />
                     Products / Services
                   </div>
@@ -1092,7 +1092,7 @@ export function TerminalCanvas({
                               <HugeIcon icon={Tag01Icon} size={18} />
                             </span>
                           )}
-                          <span className="block truncate px-2 py-1.5 text-[11px] font-medium text-foreground/90 group-hover:text-foreground">{p.name}</span>
+                          <span className="block truncate px-2 py-1.5 text-[14.3px] font-medium text-foreground/90 group-hover:text-foreground">{p.name}</span>
                         </button>
                       ))}
                     </div>
@@ -1113,7 +1113,7 @@ export function TerminalCanvas({
         <>
           <div
             role="menu"
-            className="absolute z-50 w-[240px] overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl"
+            className="absolute z-50 w-[312px] overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl"
             style={{ left: popup.x, top: popup.y }}
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -1121,7 +1121,7 @@ export function TerminalCanvas({
               <StockLogo symbol={popup.stock.symbol} name={popup.stock.name} domain={popup.stock.domain} size={32} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold">{popup.stock.name}</div>
-                <div className="font-mono text-[11px] text-muted-foreground">{popup.stock.symbol} · {popup.stock.exchange}</div>
+                <div className="font-mono text-[14.3px] text-muted-foreground">{popup.stock.symbol} · {popup.stock.exchange}</div>
               </div>
               <button type="button" aria-label="Close menu" onClick={() => setPopup(null)} className="rounded p-1 text-muted-foreground hover:bg-secondary">
                 <HugeIcon icon={Cancel01Icon} size={16} />

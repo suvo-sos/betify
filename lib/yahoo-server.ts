@@ -208,6 +208,63 @@ async function finishSearch(quotes: YahooSearchQuote[], key: string, limit: numb
   return results;
 }
 
+export type CryptoSearchResult = { symbol: string; name: string };
+
+/**
+ * Live crypto search, server-side only. The stock search above deliberately
+ * drops CRYPTOCURRENCY quotes, so coin search needs its own path: Yahoo's
+ * index covers thousands of coins and returns the USD pair (BTC-USD,
+ * DOGE-USD, …) with the coin's name. USD pairs only — /api/coins prices
+ * symbols through Yahoo's chart API, and non-USD pairs would quote in the
+ * wrong currency. Returns null when Yahoo blocks/rate-limits, so callers
+ * fall back to the bundled COINS list instead of inventing tickers.
+ */
+export async function searchYahooCrypto(query: string, limit = 20): Promise<CryptoSearchResult[] | null> {
+  const q = query.trim();
+  if (!q) return [];
+  const key = `crypto-search:${q.toLowerCase()}:${limit}`;
+  const hit = await cached<CryptoSearchResult[]>(key, 300_000);
+  if (hit) return hit;
+  // Ask for extra quotes: Yahoo interleaves non-USD pairs (DOGE-EUR,
+  // DOGE-INR) and non-crypto hits, which the filter below drops.
+  const want = Math.min(limit * 3, 60);
+  const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=${want}&newsCount=0&enableFuzzyQuery=false`;
+  const json = (await fetchJson(url, 5000)) as { quotes?: YahooSearchQuote[] } | null;
+  if (!json?.quotes) {
+    const retry = (await fetchJson(
+      `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=${want}&newsCount=0&enableFuzzyQuery=false`,
+      5000,
+    )) as { quotes?: YahooSearchQuote[] } | null;
+    if (!retry?.quotes) return null;
+    return finishCryptoSearch(retry.quotes, key, limit);
+  }
+  return finishCryptoSearch(json.quotes, key, limit);
+}
+
+async function finishCryptoSearch(
+  quotes: YahooSearchQuote[],
+  key: string,
+  limit: number,
+): Promise<CryptoSearchResult[]> {
+  const seen = new Set<string>();
+  const results: CryptoSearchResult[] = [];
+  for (const quote of quotes) {
+    const symbol = (quote.symbol ?? "").trim();
+    if (!symbol || seen.has(symbol)) continue;
+    if (quote.quoteType !== "CRYPTOCURRENCY") continue;
+    if (!symbol.endsWith("-USD")) continue;
+    // Yahoo's longname is "Dogecoin USD" — drop the trailing currency tag.
+    const name = (quote.longname ?? quote.shortname ?? symbol)
+      .replace(/\s+USD$/i, "")
+      .trim();
+    seen.add(symbol);
+    results.push({ symbol, name: name || symbol });
+    if (results.length >= limit) break;
+  }
+  await setCache(key, results, 300_000);
+  return results;
+}
+
 export type QuoteSummary = Record<string, unknown>;
 
 const SUMMARY_GROUPS = [

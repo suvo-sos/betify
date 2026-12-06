@@ -57,7 +57,7 @@ export default function Login() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-between px-6 py-14"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-between px-6 py-14"
       style={{ background: "#F97316" }}
     >
       <div className="flex flex-col items-center pt-10 text-center">

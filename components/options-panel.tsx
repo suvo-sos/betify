@@ -55,7 +55,7 @@ function OptionTable({
     <div>
       <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
       <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full min-w-[560px] text-sm">
+        <table className="w-full min-w-[728px] text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-3 py-2 font-medium">Strike</th>
@@ -79,7 +79,7 @@ function OptionTable({
                     )}
                   >
                     {fmtMoney(r.strike)}
-                    {isAtm && <span className="ml-1.5 text-[10px] font-medium text-muted-foreground">ATM</span>}
+                    {isAtm && <span className="ml-1.5 text-[13px] font-medium text-muted-foreground">ATM</span>}
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{fmtMoney(r.lastPrice)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{fmtMoney(r.bid)}</td>
@@ -211,7 +211,7 @@ export function OptionsPanel({ symbol }: { symbol: string }) {
           <OptionTable title="Puts" rows={data.puts} atmStrike={atmStrike} />
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[14.3px] text-muted-foreground">
         Yahoo Finance data, delayed ~15 min · IV is implied volatility · ATM marks the strike nearest the
         current price
       </p>

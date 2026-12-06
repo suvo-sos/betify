@@ -53,7 +53,7 @@ export function CoinSearch({
     );
   }, [query]);
 
-  // Live Yahoo search for crypto (symbols ending in -USD), debounced.
+  // Live Yahoo crypto search (USD pairs only), debounced.
   useEffect(() => {
     const q = query.trim();
     if (!q) {
@@ -70,7 +70,7 @@ export function CoinSearch({
     setSearching(true);
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/coins/search?q=${encodeURIComponent(q)}`);
         const data = (await res.json()) as {
           results?: Array<{ symbol?: string; name?: string }>;
         };
@@ -156,7 +156,7 @@ export function CoinSearch({
             placeholder="Search coins…"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/45"
           />
-          <kbd className="hidden shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">ESC</kbd>
+          <kbd className="hidden shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground sm:inline-block">ESC</kbd>
         </div>
         <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
           <span className="text-xs text-muted-foreground">
@@ -192,7 +192,7 @@ export function CoinSearch({
             </li>
           ))}
         </ul>
-        <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+        <p className="border-t border-border px-3 py-2 text-[14.3px] text-muted-foreground">
           Coins only · live Yahoo Finance crypto search
         </p>
       </div>

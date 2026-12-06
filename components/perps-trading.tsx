@@ -335,15 +335,15 @@ export function PerpsTrading() {
                     </div>
                     <div className="mb-1 grid grid-cols-3 gap-2 text-sm tabular-nums">
                       <span>
-                        <span className="block text-[11px] text-muted-foreground">Entry</span>
+                        <span className="block text-[14.3px] text-muted-foreground">Entry</span>
                         {fmtPrice(pos.entryPrice)}
                       </span>
                       <span>
-                        <span className="block text-[11px] text-muted-foreground">Mark</span>
+                        <span className="block text-[14.3px] text-muted-foreground">Mark</span>
                         {fmtPrice(mark)}
                       </span>
                       <span>
-                        <span className="block text-[11px] text-muted-foreground">Liq.</span>
+                        <span className="block text-[14.3px] text-muted-foreground">Liq.</span>
                         {fmtPrice(liqPrice)}
                       </span>
                     </div>

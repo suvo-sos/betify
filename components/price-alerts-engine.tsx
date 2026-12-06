@@ -61,7 +61,7 @@ export function PriceAlertsEngine() {
             <button
               type="button"
               onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-              className="rounded-md border border-zinc-700 px-2 py-1 text-[11px] hover:bg-zinc-800"
+              className="rounded-md border border-zinc-700 px-2 py-1 text-[14.3px] hover:bg-zinc-800"
             >
               ×
             </button>

@@ -49,11 +49,11 @@ export function ErrorToastProvider({ children }: { children: React.ReactNode }) 
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-red-300">Error</div>
                 <div className="mt-1 whitespace-pre-wrap break-words text-xs text-zinc-100">{t.message}</div>
-                {t.detail && <div className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words text-[11px] text-zinc-400">{t.detail}</div>}
+                {t.detail && <div className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words text-[14.3px] text-zinc-400">{t.detail}</div>}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <button type="button" onClick={() => void copy(t)} className="rounded-md border border-zinc-700 px-2 py-1 text-[11px] hover:bg-zinc-800">Copy</button>
-                <button type="button" onClick={() => remove(t.id)} className="rounded-md border border-zinc-700 px-2 py-1 text-[11px] hover:bg-zinc-800">×</button>
+                <button type="button" onClick={() => void copy(t)} className="rounded-md border border-zinc-700 px-2 py-1 text-[14.3px] hover:bg-zinc-800">Copy</button>
+                <button type="button" onClick={() => remove(t.id)} className="rounded-md border border-zinc-700 px-2 py-1 text-[14.3px] hover:bg-zinc-800">×</button>
               </div>
             </div>
           </div>

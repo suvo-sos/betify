@@ -344,7 +344,7 @@ export function BeliefAgent({
                     parse.side === "yes" ? "bg-emerald-500/15" : "bg-emerald-500/10",
                   )}
                 >
-                  <span className="block text-[11px] font-medium text-emerald-600">YES</span>
+                  <span className="block text-[14.3px] font-medium text-emerald-600">YES</span>
                   <span className="block text-base font-bold tabular-nums text-emerald-600">
                     {Math.round(market.state.price * 100)}%
                   </span>
@@ -355,7 +355,7 @@ export function BeliefAgent({
                     parse.side === "no" ? "bg-red-500/15" : "bg-red-500/10",
                   )}
                 >
-                  <span className="block text-[11px] font-medium text-red-500">NO</span>
+                  <span className="block text-[14.3px] font-medium text-red-500">NO</span>
                   <span className="block text-base font-bold tabular-nums text-red-500">
                     {100 - Math.round(market.state.price * 100)}%
                   </span>

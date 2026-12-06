@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
 import { useErrorToasts } from "@/components/error-toasts";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, Home01Icon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon, Loader2Icon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -34,7 +34,6 @@ import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
 import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
 import { HugeIcon } from "@/components/huge-icon";
-import { InstallAppButton } from "@/components/install-app-button";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
 import { loadAddedCoins, saveAddedCoins, type AddedCoin } from "@/lib/coins";
 import { useSavedStocks } from "@/lib/saved-stocks";
@@ -131,15 +130,6 @@ export default function Home() {
   const [savedStocks] = useSavedStocks();
   const isTouchLayout = useTouchLayout();
 
-  // The menu is mobile-only: close it if the viewport grows to desktop.
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    const onChange = () => {
-      if (mq.matches) setMenuOpen(false);
-    };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,7 +177,7 @@ export default function Home() {
         if (parsed && typeof parsed === "object") {
           const nextSymbol = typeof parsed.chartSymbol === "string" && parsed.chartSymbol ? parsed.chartSymbol : "AAPL";
           const nextRange = typeof parsed.raftaRange === "string" ? (parsed.raftaRange as TF) : "1D";
-          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
+          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "news") setView(parsed.view);
           if (typeof parsed.chartSymbol === "string" && parsed.chartSymbol) setChartSymbol(parsed.chartSymbol);
           if (typeof parsed.chartTf === "string") setChartTf(parsed.chartTf as TF);
           if (typeof parsed.raftaRange === "string") setRaftaRange(parsed.raftaRange as TF);
@@ -340,11 +330,11 @@ export default function Home() {
   const homeSearchBar = (widthClass: string) => (
     <span
       className={cn(
-        "flex h-7 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground shadow-sm",
+        "flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground shadow-sm",
         widthClass,
       )}
     >
-      <HugeIcon icon={Search01Icon} size={14} className="shrink-0" />
+      <HugeIcon icon={Search01Icon} size={16} className="shrink-0" />
       <span className="truncate">Search coins…</span>
     </span>
   );
@@ -456,42 +446,22 @@ export default function Home() {
   };
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
-    { id: "home", label: "Home", icon: <HugeIcon icon={Bitcoin01Icon} size={16} /> },
-    { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={16} /> },
-    { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={16} /> },
-    { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={16} /> },
-    { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={16} /> },
-    { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={16} /> },
-    { id: "chart", label: "Chart", icon: <HugeIcon icon={ChartLineData01Icon} size={16} /> },
-    { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={16} /> },
-    { id: "markets", label: "Markets", icon: <HugeIcon icon={GlobalIcon} size={16} /> },
-    { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={16} /> },
+    { id: "home", label: "Home", icon: <HugeIcon icon={Home01Icon} size={21} /> },
+    { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
+    { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
+    { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={21} /> },
+    { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
+    { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={21} /> },
+    { id: "chart", label: "Chart", icon: <HugeIcon icon={ChartLineData01Icon} size={21} /> },
+    { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={21} /> },
+    { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
   ];
-
-  const tabBtn = (v: View, label: string, icon?: React.ReactNode) =>
-    (
-      <button
-        key={v}
-        type="button"
-        role="tab"
-        aria-selected={view === v}
-        aria-label={label}
-        onClick={() => setView(v)}
-        className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium leading-none transition-colors sm:px-2.5",
-          view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        {icon}
-        <span className="hidden lg:inline">{label}</span>
-      </button>
-    );
 
   const raftaControl = (
     <div className="inline-flex overflow-hidden rounded-md border border-zinc-300 bg-white shadow-sm">
       <Button
         variant="ghost"
-        className="h-6 rounded-none border-0 bg-white px-2.5 text-xs text-black hover:bg-zinc-100 hover:text-black disabled:opacity-100"
+        className="h-7 rounded-none border-0 bg-white px-2.5 text-xs text-black hover:bg-zinc-100 hover:text-black disabled:opacity-100"
         onClick={() => void runRafta()}
         disabled={raftaLoading}
       >
@@ -503,7 +473,7 @@ export default function Home() {
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            className="h-6 rounded-none border-0 bg-white px-1.5 text-black hover:bg-zinc-100 hover:text-black disabled:opacity-100"
+            className="h-7 rounded-none border-0 bg-white px-1.5 text-black hover:bg-zinc-100 hover:text-black disabled:opacity-100"
             aria-label="RAFTA range options"
             disabled={raftaLoading}
           >
@@ -569,10 +539,10 @@ export default function Home() {
         <DropdownMenuTrigger asChild>
           <Button
             variant="outline"
-            className="h-7 rounded-md border border-border bg-card px-2 text-xs shadow-sm"
+            className="h-8 rounded-md border border-border bg-card px-2 text-xs shadow-sm"
             aria-label="News region"
           >
-            <HugeIcon icon={GlobalIcon} size={14} />
+            <HugeIcon icon={GlobalIcon} size={16} />
             {NEWS_REGIONS.find(([id]) => id === newsRegion)?.[1] ?? "India"}
             <ChevronDownIcon className="size-3.5" />
           </Button>
@@ -593,9 +563,9 @@ export default function Home() {
         aria-label="Refresh news"
         title="Refresh news"
         onClick={() => setNewsRefresh((n) => n + 1)}
-        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
       >
-        <HugeIcon icon={RefreshIcon} size={16} />
+        <HugeIcon icon={RefreshIcon} size={18} />
       </button>
     </div>
   );
@@ -613,34 +583,26 @@ export default function Home() {
 
   return (
     <main className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex h-[34px] shrink-0 items-center gap-1.5 border-b border-border px-2 sm:gap-2 sm:px-3">
+      <header className="flex h-[53px] shrink-0 items-center gap-1.5 border-b border-border px-2 sm:gap-2 sm:px-3">
         <button
           type="button"
-          aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary lg:inline-flex"
+          aria-label="Open menu"
+          title="Menu"
+          onClick={() => setMenuOpen(true)}
+          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary lg:inline-flex"
         >
-          {mounted ? (
-            <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={16} />
-          ) : (
-            <span className="h-4 w-4" />
-          )}
+          <HugeIcon icon={LayoutAlignRightIcon} size={18} />
         </button>
         <button
           type="button"
           aria-label="Open paper trading"
           title="Paper trading"
           onClick={() => setPaperOpen(true)}
-          className="hidden h-7 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-xs font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-100 lg:inline-flex"
+          className="hidden h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-xs font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-100 lg:inline-flex"
         >
           {formatInrCompact(totalInr)}
         </button>
-        <div className="mx-auto hidden min-w-0 justify-center lg:flex">
-          <div className="flex rounded-full border border-border bg-card p-1 shadow-sm" role="tablist" aria-label="View">
-            {VIEWS.map((v) => tabBtn(v.id, v.label, v.icon))}
-          </div>
-        </div>
-        <div className="hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
+        <div className="ml-auto hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
           {view === "home" && (
             <CoinSearch onAdd={addCoin} trigger={homeSearchBar("w-56")} />
           )}
@@ -650,9 +612,9 @@ export default function Home() {
               aria-label="Clear all canvas stocks"
               title="Clear all canvas stocks"
               onClick={clearCanvas}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
             >
-              <HugeIcon icon={CleanIcon} size={16} />
+              <HugeIcon icon={CleanIcon} size={18} />
             </button>
           )}
           {view === "canvas" && <StockSearch onAdd={addStock} />}
@@ -663,36 +625,48 @@ export default function Home() {
             aria-label="Search and commands"
             title="Search (Ctrl+K)"
             onClick={() => setCmdOpen(true)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
           >
-            <HugeIcon icon={Search01Icon} size={16} />
+            <HugeIcon icon={Search01Icon} size={18} />
           </button>
           <button
             type="button"
             aria-label="Open AI assistant"
             title="AI assistant"
             onClick={() => setAiOpen(true)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
           >
-            <HugeIcon icon={AiChat02Icon} size={16} />
+            <HugeIcon icon={AiChat02Icon} size={18} />
           </button>
           <button
             type="button"
             aria-label="Open saved stocks"
             title="Saved stocks"
             onClick={() => setSavedOpen(true)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
           >
-            <HugeIcon icon={Bookmark01Icon} size={16} />
+            <HugeIcon icon={Bookmark01Icon} size={18} />
           </button>
           <button
             type="button"
             aria-label="Open settings"
             title="Settings"
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
           >
-            <HugeIcon icon={Settings01Icon} size={16} />
+            <HugeIcon icon={Settings01Icon} size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+          >
+            {mounted ? (
+              <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={18} />
+            ) : (
+              <span className="h-4 w-4" />
+            )}
           </button>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
@@ -719,9 +693,9 @@ export default function Home() {
               aria-label="Clear all canvas stocks"
               title="Clear all canvas stocks"
               onClick={clearCanvas}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
             >
-              <HugeIcon icon={CleanIcon} size={16} />
+              <HugeIcon icon={CleanIcon} size={18} />
             </button>
           )}
           {view === "canvas" && <StockSearch onAdd={addStock} />}
@@ -731,9 +705,9 @@ export default function Home() {
             type="button"
             aria-label="Open menu"
             onClick={() => setMenuOpen(true)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
           >
-            <HugeIcon icon={LayoutAlignRightIcon} size={16} />
+            <HugeIcon icon={LayoutAlignRightIcon} size={18} />
           </button>
         </div>
       </header>
@@ -894,9 +868,11 @@ export default function Home() {
       <PaperTradingPanel open={paperOpen} onClose={() => setPaperOpen(false)} defaultSymbol={chartSymbol} />
       <AiSidebar open={aiOpen} onOpenChange={setAiOpen} hideTrigger attachment={aiAttachment} onClearAttachment={() => setAiAttachment(null)} />
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <SheetContent side="right" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw] lg:hidden">
+        <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
           <SheetHeader className="shrink-0 border-b px-4 py-3.5">
-            <SheetTitle>Menu</SheetTitle>
+            <SheetTitle className={cn(spaceGrotesk.className, "text-[1.3rem] font-bold tracking-tight")}>
+              Tiger Trade
+            </SheetTitle>
           </SheetHeader>
           <ScrollArea className="min-h-0 flex-1">
             <div className="p-2">
@@ -907,7 +883,7 @@ export default function Home() {
                     key={v.id}
                     type="button"
                     variant={view === v.id ? "secondary" : "ghost"}
-                    className="h-10 justify-start gap-3 px-3 text-sm"
+                    className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
                     onClick={() => {
                       setView(v.id);
                       setMenuOpen(false);
@@ -924,46 +900,25 @@ export default function Home() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-10 justify-start gap-3 px-3 text-sm"
-                  onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-                >
-                  {mounted ? <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={16} /> : <span className="h-4 w-4" />}
-                  {mounted && resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-10 justify-start gap-3 px-3 text-sm"
-                  onClick={() => {
-                    setCmdOpen(true);
-                    setMenuOpen(false);
-                  }}
-                >
-                  <HugeIcon icon={Search01Icon} size={16} />
-                  Search and commands
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-10 justify-start gap-3 px-3 text-sm"
+                  className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
                   onClick={() => {
                     setAiOpen(true);
                     setMenuOpen(false);
                   }}
                 >
-                  <HugeIcon icon={AiChat02Icon} size={16} />
+                  <HugeIcon icon={AiChat02Icon} size={27} />
                   AI assistant
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-10 justify-start gap-3 px-3 text-sm"
+                  className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
                   onClick={() => {
                     setSavedOpen(true);
                     setMenuOpen(false);
                   }}
                 >
-                  <HugeIcon icon={Bookmark01Icon} size={16} />
+                  <HugeIcon icon={Bookmark01Icon} size={27} />
                   Saved Stocks
                   {savedStocks.length > 0 ? (
                     <Badge variant="secondary" className="ml-auto">{savedStocks.length}</Badge>
@@ -972,23 +927,22 @@ export default function Home() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-10 justify-start gap-3 px-3 text-sm"
+                  className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
                   onClick={() => {
                     setSettingsOpen(true);
                     setMenuOpen(false);
                   }}
                 >
-                  <HugeIcon icon={Settings01Icon} size={16} />
+                  <HugeIcon icon={Settings01Icon} size={27} />
                   Settings
                 </Button>
-                <InstallAppButton variant="row" />
               </div>
               <Separator className="my-2" />
               {/* Paper trading at the bottom. */}
               <Button
                 type="button"
                 variant="outline"
-                className="h-10 w-full justify-between px-3 text-sm"
+                className="h-[3.25rem] w-full justify-between px-3 text-[1.1375rem]"
                 onClick={() => {
                   setPaperOpen(true);
                   setMenuOpen(false);

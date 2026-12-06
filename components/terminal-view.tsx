@@ -108,12 +108,12 @@ function loadStored<T>(key: string, fallback: T): T {
 
 function Panel({ no, title, children }: { no?: string; title: string; children: React.ReactNode }) {
   return (
-    <article className="min-h-[104px] min-w-0 rounded-xl border border-border bg-card p-3">
+    <article className="min-h-[135.2px] min-w-0 rounded-xl border border-border bg-card p-3">
       <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide">
         {no ? <span className="text-[#287AFF]">{no} · </span> : ""}
         {title}
       </h3>
-      <div className="text-[13px] leading-relaxed text-muted-foreground">{children}</div>
+      <div className="text-[16.9px] leading-relaxed text-muted-foreground">{children}</div>
     </article>
   );
 }
@@ -134,25 +134,25 @@ function StockChip({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[11px]",
+        "flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[14.3px]",
         active
           ? "border-[#287AFF] bg-[#287AFF] text-white"
           : "border-border hover:bg-secondary",
       )}
     >
       <HugeIcon icon={ChartLineData02Icon} size={14} className="shrink-0" />
-      <span className="max-w-[92px] truncate">{symbol}</span>
+      <span className="max-w-[119.6px] truncate">{symbol}</span>
     </button>
   );
 }
 
 function Rows({ rows }: { rows: Array<[string, string]> }) {
   return (
-    <table className="w-full text-[12.5px]">
+    <table className="w-full text-[16.3px]">
       <tbody>
         {rows.map(([k, v]) => (
           <tr key={k} className="border-b border-border/60 last:border-0">
-            <th className="py-1.5 pr-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{k}</th>
+            <th className="py-1.5 pr-2 text-left text-[14.3px] font-medium uppercase tracking-wide text-muted-foreground">{k}</th>
             <td className="py-1.5 text-right font-mono text-foreground">{v}</td>
           </tr>
         ))}
@@ -163,7 +163,7 @@ function Rows({ rows }: { rows: Array<[string, string]> }) {
 
 function Unavail({ what, src, symbol }: { what: string; src: string; symbol: string }) {
   return (
-    <div className="rounded-md border border-border bg-secondary/50 p-2.5 text-[13px]">
+    <div className="rounded-md border border-border bg-secondary/50 p-2.5 text-[16.9px]">
       <b className="text-foreground">Unavailable — no real data returned.</b>
       <br />
       {what} could not be loaded from {src} in this browser. Nothing has been invented to fill this panel.
@@ -180,7 +180,7 @@ const GW_UNAVAIL =
 
 function GwUnavail() {
   return (
-    <div className="rounded-md border border-border bg-secondary/50 p-2.5 text-[13px]">
+    <div className="rounded-md border border-border bg-secondary/50 p-2.5 text-[16.9px]">
       <b className="text-foreground">Gateway unavailable.</b>
       <br />
       {GW_UNAVAIL}
@@ -443,7 +443,7 @@ export function TerminalView({
 
   return (
     <div className="h-full overflow-auto bg-background px-3 pb-7 pt-3 sm:px-3.5">
-      <div className="mx-auto max-w-[1180px]">
+      <div className="mx-auto max-w-[1534px]">
         <div className="mb-3 flex flex-col gap-2">
           <div className="flex items-center justify-end gap-2">
               <Button
@@ -520,7 +520,7 @@ export function TerminalView({
 
           {/* 19 · Economic Calendar */}
           <Panel no="19" title="Economic Calendar">
-            <div className="rounded-md border border-border bg-secondary/50 p-2.5 text-[13px]">
+            <div className="rounded-md border border-border bg-secondary/50 p-2.5 text-[16.9px]">
               <b className="text-foreground">Unavailable in this browser.</b>
               <br />
               Live economic-calendar data needs a working data gateway. No dates are invented here.

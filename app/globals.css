@@ -119,6 +119,11 @@
 }
 
 @layer base {
+  /* Global +30% scale: every Tailwind rem-based size (text, spacing,
+     widths, heights, radii) grows from the root. */
+  html {
+    font-size: 130%;
+  }
   * {
     @apply border-border outline-ring/50;
   }

@@ -22,7 +22,7 @@ function PctBadge({ value, className }: { value: number; className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+        "inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[14.3px] font-semibold tabular-nums",
         value >= 0 ? "bg-green-500/10 text-green-600" : "bg-red-500/10 text-red-600",
         className,
       )}
@@ -151,7 +151,7 @@ export function PaperTradingPanel({
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
             <h2 className="text-base font-semibold leading-tight">Paper Trading</h2>
-            <p className="text-[11px] text-muted-foreground">Virtual money · live prices</p>
+            <p className="text-[14.3px] text-muted-foreground">Virtual money · live prices</p>
           </div>
           <Button type="button" variant="ghost" size="icon" aria-label="Close paper trading" onClick={onClose}>
             <HugeIcon icon={Cancel01Icon} size={18} />
@@ -160,19 +160,19 @@ export function PaperTradingPanel({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Total value</div>
+              <div className="text-[14.3px] font-medium uppercase tracking-wide text-muted-foreground">Total value</div>
               <div className="mt-0.5 truncate text-lg font-bold tabular-nums">{formatInr(totalInr)}</div>
             </div>
             <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Cash</div>
+              <div className="text-[14.3px] font-medium uppercase tracking-wide text-muted-foreground">Cash</div>
               <div className="mt-0.5 truncate text-lg font-bold tabular-nums">{formatInr(account.cashInr)}</div>
             </div>
             <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Invested</div>
+              <div className="text-[14.3px] font-medium uppercase tracking-wide text-muted-foreground">Invested</div>
               <div className="mt-0.5 truncate text-lg font-bold tabular-nums">{formatInr(investedInr)}</div>
             </div>
             <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">P&amp;L</div>
+              <div className="text-[14.3px] font-medium uppercase tracking-wide text-muted-foreground">P&amp;L</div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className={cn("text-lg font-bold tabular-nums", totalPnlInr >= 0 ? "text-green-600" : "text-red-600")}>
                   {totalPnlInr >= 0 ? "+" : ""}

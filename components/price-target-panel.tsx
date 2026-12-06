@@ -129,7 +129,7 @@ export function PriceTargetPanel({ symbol }: { symbol: string }) {
               </span>
             )}
           </div>
-          <div className="mt-2 flex items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex items-center gap-3 text-[14.3px] text-muted-foreground">
             <span className="flex items-center gap-1">
               <span className="inline-block h-3 w-1 rounded-full bg-foreground" /> current price
             </span>

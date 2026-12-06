@@ -2,31 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Search01Icon } from "@hugeicons/core-free-icons";
-import { HugeIcon } from "@/components/huge-icon";
 import { cn } from "@/lib/utils";
 import type { AddedCoin, CoinQuote } from "@/lib/coins";
 
 /**
  * Home Page — lists all the coins one by one, with live price and 24h
- * change. Refreshes every 30s. `added` are coins the user added from
- * the Home search bar (priced via /api/coins ?extra=).
+ * change. Refreshes every 30s. `added` are coins the user picked from the
+ * header search (priced via /api/coins ?extra=).
  */
 export function CoinsHome({ added = [] }: { added?: AddedCoin[] }) {
   const [quotes, setQuotes] = useState<CoinQuote[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const [query, setQuery] = useState("");
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return quotes;
-    return quotes.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)
-    );
-  }, [quotes, query]);
 
   const extraKey = useMemo(
     () => added.map((c) => c.yahooSymbol).sort().join(","),
@@ -66,29 +53,13 @@ export function CoinsHome({ added = [] }: { added?: AddedCoin[] }) {
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
       <div className="mx-auto w-full max-w-2xl">
-        <div className="relative mb-3">
-          <HugeIcon
-            icon={Search01Icon}
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search coins…"
-            aria-label="Search coins"
-            className="h-11 rounded-full pl-9"
-          />
-        </div>
         {loading && quotes.length === 0 ? (
           <p className="px-1 text-sm text-muted-foreground">Loading coins…</p>
-        ) : filtered.length === 0 ? (
-          <p className="px-1 text-sm text-muted-foreground">
-            No coins match “{query.trim()}”.
-          </p>
+        ) : quotes.length === 0 ? (
+          <p className="px-1 text-sm text-muted-foreground">No coins yet.</p>
         ) : (
           <div className="flex flex-col gap-2">
-            {filtered.map((q) => {
+            {quotes.map((q) => {
               const up = q.change24h !== null && q.change24h >= 0;
               return (
                 <Card key={q.symbol} className="py-0">

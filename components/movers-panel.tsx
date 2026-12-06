@@ -126,7 +126,7 @@ export function MoversPanel() {
             <MoverRow key={item.symbol} item={item} region={region} />
           ))}
           {source === "watchlist" && (
-            <p className="px-3 py-2 text-[11px] text-muted-foreground">
+            <p className="px-3 py-2 text-[14.3px] text-muted-foreground">
               From a tracked list of liquid stocks — Yahoo&apos;s market-wide screener was
               unreachable.
             </p>

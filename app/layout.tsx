@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Script from "next/script";
 import { ThemeProvider } from "@/components/theme-provider";
 import { RegisterSw } from "@/components/register-sw";
 import { ErrorToastProvider } from "@/components/error-toasts";
@@ -45,17 +44,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
-        {/* Capture beforeinstallprompt as early as possible, so the Install
-            button still appears even if Chrome fires it before React mounts.
-            In-app browsers (WebViews) never fire it — the app then shows a
-            hint to open the site in Chrome instead. */}
-        <Script
-          id="pwa-install-capture"
-          strategy="beforeInteractive"
-          dangerouslySetInnerHTML={{
-            __html: `window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__deferredInstallPrompt=e;});`,
-          }}
-        />
         <ThemeProvider><ErrorToastProvider><ErrorReporter><TigerWalletProvider>{children}</TigerWalletProvider></ErrorReporter></ErrorToastProvider></ThemeProvider>
         <RegisterSw />
         <HapticsListener />

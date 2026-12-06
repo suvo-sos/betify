@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { WalletPicker } from "@/components/wallet-picker";
 import { useErrorToasts } from "@/components/error-toasts";
 import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon, Loader2Icon } from "lucide-react";
@@ -53,6 +55,8 @@ type PersistedAppState = {
 export default function Home() {
   const { pushError } = useErrorToasts();
   const router = useRouter();
+  const { connected, publicKey, wallet, disconnect } = useWallet();
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [view, setView] = useState<View>("canvas");
   // Entry gate: if this device hasn't entered via /login yet, send
   // them there. /login sets tiger-trade-entered and sends them back.
@@ -929,8 +933,57 @@ export default function Home() {
               </Button>
             </div>
           </ScrollArea>
+          {/* Account — pinned to the bottom of the drawer. Shows the
+              connected wallet's name + address, or Connect Wallet. */}
+          <div className="shrink-0 border-t px-3 py-3">
+            {connected && publicKey ? (
+              <div className="flex items-center gap-3">
+                {wallet?.adapter.icon ? (
+                  <img
+                    src={wallet.adapter.icon}
+                    alt={`${wallet.adapter.name} icon`}
+                    className="h-9 w-9 shrink-0 rounded-lg"
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold">
+                    {wallet?.adapter.name ?? "Wallet"}
+                  </div>
+                  <div className="truncate font-mono text-xs text-muted-foreground">
+                    {publicKey.toBase58().slice(0, 4)}…
+                    {publicKey.toBase58().slice(-4)}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => disconnect()}
+                >
+                  Disconnect
+                </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                className="h-10 w-full"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setPickerOpen(true);
+                }}
+              >
+                Connect Wallet
+              </Button>
+            )}
+          </div>
         </SheetContent>
       </Sheet>
+      <WalletPicker
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        onConnected={() => setPickerOpen(false)}
+      />
     </main>
   );
 }

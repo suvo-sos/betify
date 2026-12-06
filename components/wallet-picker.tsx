@@ -14,9 +14,10 @@ import {
 } from "@/components/ui/dialog";
 
 /**
- * Wallet picker — a shadcn Dialog with one Card per wallet.
- * Detects which wallets are installed in this browser (readyState)
- * and lists installed ones first with an "Installed" badge.
+ * Wallet picker — a shadcn Dialog window with one Card per wallet
+ * (Phantom and Solflare). It detects the wallets in this browser
+ * (readyState) and shows that right in the window: installed wallets
+ * are listed first with a green "Installed in this browser" badge.
  * Tapping an installed wallet connects it; tapping one that isn't
  * installed opens its website so the user can install it.
  */
@@ -66,8 +67,8 @@ export function WalletPicker({
         <DialogHeader>
           <DialogTitle>Connect a wallet</DialogTitle>
           <DialogDescription>
-            Choose a wallet to connect to Tiger Trade. Wallets installed in
-            this browser are listed first.
+            Wallets in this browser are shown below — installed ones are
+            listed first and marked, so you can see what this browser has.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2.5">
@@ -94,9 +95,11 @@ export function WalletPicker({
                   {busy ? (
                     <Badge variant="secondary">Connecting…</Badge>
                   ) : installed ? (
-                    <Badge>Installed</Badge>
+                    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
+                      Installed in this browser
+                    </Badge>
                   ) : (
-                    <Badge variant="outline">Get wallet</Badge>
+                    <Badge variant="outline">Not in this browser — Get</Badge>
                   )}
                 </CardContent>
               </Card>

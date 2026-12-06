@@ -32,6 +32,7 @@ import { useSavedStocks } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useTouchLayout } from "@/lib/use-touch-layout";
+import { LoginPage } from "@/components/login-page";
 
 type View = "canvas" | "chart" | "terminal" | "markets" | "news";
 
@@ -52,6 +53,26 @@ type PersistedAppState = {
 export default function Home() {
   const { pushError } = useErrorToasts();
   const [view, setView] = useState<View>("canvas");
+  // Welcome screen gate: shown until the user connects a wallet or
+  // taps Skip. Remembered per device so it only shows once.
+  const [entered, setEntered] = useState(false);
+  const [checkedEntry, setCheckedEntry] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("tiger-trade-entered") === "1") setEntered(true);
+    } catch {
+      // storage unavailable — show the welcome screen
+    }
+    setCheckedEntry(true);
+  }, []);
+  const handleEnter = useCallback(() => {
+    try {
+      localStorage.setItem("tiger-trade-entered", "1");
+    } catch {
+      // ignore
+    }
+    setEntered(true);
+  }, []);
   // News region (India / USA / Hong Kong / China) and a refresh signal
   // the header Refresh button bumps to reload the wire.
   const [newsRegion, setNewsRegion] = useState("india");
@@ -554,7 +575,9 @@ export default function Home() {
   const currentView = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
 
   return (
-    <main className="flex min-h-dvh flex-col bg-background text-foreground">
+    <>
+      {checkedEntry && !entered && <LoginPage onEnter={handleEnter} />}
+      <main className="flex min-h-dvh flex-col bg-background text-foreground">
       <header className="flex h-[34px] shrink-0 items-center gap-1.5 border-b border-border px-2 sm:gap-2 sm:px-3">
         <button
           type="button"
@@ -918,6 +941,7 @@ export default function Home() {
           </ScrollArea>
         </SheetContent>
       </Sheet>
-    </main>
+      </main>
+    </>
   );
 }

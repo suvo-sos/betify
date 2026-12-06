@@ -6,6 +6,7 @@ import { RegisterSw } from "@/components/register-sw";
 import { ErrorToastProvider } from "@/components/error-toasts";
 import { ErrorReporter } from "@/components/error-reporter";
 import { HapticsListener } from "@/components/haptics-listener";
+import { TigerWalletProvider } from "@/components/wallet-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -55,7 +56,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             __html: `window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__deferredInstallPrompt=e;});`,
           }}
         />
-        <ThemeProvider><ErrorToastProvider><ErrorReporter>{children}</ErrorReporter></ErrorToastProvider></ThemeProvider>
+        <ThemeProvider><ErrorToastProvider><ErrorReporter><TigerWalletProvider>{children}</TigerWalletProvider></ErrorReporter></ErrorToastProvider></ThemeProvider>
         <RegisterSw />
         <HapticsListener />
       </body>

@@ -56,7 +56,7 @@ export default function Home() {
   const router = useRouter();
   const { connected, publicKey, wallet, disconnect } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [view, setView] = useState<View>("home");
+  const [view, setView] = useState<View>("predictions");
   // Coins the user added to the Home list from the header search bar.
   // Persisted in localStorage; CoinsHome prices them via /api/coins?extra=.
   const [addedCoins, setAddedCoins] = useState<AddedCoin[]>(() => loadAddedCoins());
@@ -321,8 +321,8 @@ export default function Home() {
   };
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
-    { id: "home", label: "Home", icon: <HugeIcon icon={Home01Icon} size={21} /> },
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
+    { id: "home", label: "Home", icon: <HugeIcon icon={Home01Icon} size={21} /> },
     { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
     { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },

@@ -93,7 +93,51 @@ export const COINS: CoinDef[] = [
 export type CoinQuote = {
   symbol: string;
   name: string;
+  /** Empty when the coin has no CoinGecko logo — the UI falls back to a letter avatar. */
   iconUrl: string;
   price: number | null;
   change24h: number | null;
 };
+
+/** A coin the user added from the Home search bar (Yahoo symbol + name). */
+export type AddedCoin = {
+  symbol: string;
+  name: string;
+  yahooSymbol: string;
+};
+
+const ADDED_COINS_KEY = "tiger-trade-added-coins";
+
+export function loadAddedCoins(): AddedCoin[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(ADDED_COINS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (c): c is AddedCoin =>
+        typeof c === "object" &&
+        c !== null &&
+        typeof (c as AddedCoin).symbol === "string" &&
+        typeof (c as AddedCoin).name === "string" &&
+        typeof (c as AddedCoin).yahooSymbol === "string"
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveAddedCoins(coins: AddedCoin[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ADDED_COINS_KEY, JSON.stringify(coins));
+  } catch {
+    // storage full or unavailable — the list just won't persist
+  }
+}
+
+/** Display symbol for a Yahoo symbol: "DOGE-USD" -> "DOGE", "AAPL" -> "AAPL". */
+export function displaySymbol(yahooSymbol: string): string {
+  return yahooSymbol.replace(/-USD$/i, "").toUpperCase();
+}

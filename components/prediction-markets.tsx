@@ -1,0 +1,779 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2Icon } from "lucide-react";
+import { solscanTxUrl } from "@pm-amm/sdk";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Clock01Icon,
+  PlusSignIcon,
+  RefreshIcon,
+  Search01Icon,
+  Wallet01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeIcon } from "@/components/huge-icon";
+import { useBurnerWallet } from "@/lib/useBurnerWallet";
+import {
+  fetchLiveMarkets,
+  fetchPositions,
+  fetchResolvedMarkets,
+  formatTimeLeft,
+  formatUsdcRaw,
+  getReadOnlyClient,
+  toRawUsdc,
+  type LiveMarket,
+  type MarketPosition,
+} from "@/lib/pm-amm";
+import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
+import { cn } from "@/lib/utils";
+
+const POLL_MS = 20_000; // public devnet RPC rate-limits: poll >= 15s
+
+const DURATIONS: { label: string; secs: number }[] = [
+  { label: "1 hour", secs: 3600 },
+  { label: "6 hours", secs: 21600 },
+  { label: "1 day", secs: 86400 },
+  { label: "3 days", secs: 259200 },
+  { label: "7 days", secs: 604800 },
+];
+
+/**
+ * Prediction markets on the PREDICT pm-AMM (Solana devnet).
+ *
+ * Trades sign with a burner wallet (lib/burner.ts): a devnet wallet
+ * created in the browser and funded with test mUSDC + SOL, so anyone
+ * can trade in one tap with no wallet install. DEVNET ONLY — the
+ * funds are play money with no real value.
+ */
+export function PredictionMarkets() {
+  const burner = useBurnerWallet({ storageKey: "tiger-trade-burner" });
+  const [markets, setMarkets] = useState<LiveMarket[]>([]);
+  const [resolved, setResolved] = useState<LiveMarket[]>([]);
+  const [positions, setPositions] = useState<Map<string, MarketPosition>>(new Map());
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Trade dialog
+  const [selected, setSelected] = useState<LiveMarket | null>(null);
+  const [tradeSide, setTradeSide] = useState<"yes" | "no">("yes");
+  const [tradeAmount, setTradeAmount] = useState("5");
+  const [tradeBusy, setTradeBusy] = useState(false);
+  const [tradeError, setTradeError] = useState<string | null>(null);
+  const [tradeSig, setTradeSig] = useState<string | null>(null);
+
+  // Create dialog
+  const [createOpen, setCreateOpen] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [durationSecs, setDurationSecs] = useState(86400);
+  const [pricePct, setPricePct] = useState("50");
+  const [liquidity, setLiquidity] = useState("50");
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createSig, setCreateSig] = useState<string | null>(null);
+  const [createMarketId, setCreateMarketId] = useState<number | null>(null);
+
+  // Claim / resolve
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSig, setActionSig] = useState<string | null>(null);
+
+  const burnerPublicKey = burner.publicKey;
+  const burnerClient = burner.client;
+  const [query, setQuery] = useState("");
+
+  // Full discovery: fetchAllMarkets is one heavy getProgramAccounts call
+  // (10k+ accounts on devnet), so it runs on mount, on manual Refresh,
+  // and after a trade — NOT on every poll.
+  const discoverAll = useCallback(
+    async (showSpinner = false) => {
+      if (showSpinner) setRefreshing(true);
+      try {
+        const client = getReadOnlyClient();
+        const [live, res] = await Promise.all([
+          fetchLiveMarkets(client),
+          fetchResolvedMarkets(client),
+        ]);
+        setMarkets(live);
+        setResolved(res);
+        setLoadError(null);
+        setUpdatedAt(Date.now());
+        if (burnerPublicKey) {
+          const pos = await fetchPositions(client, [...live, ...res], burnerPublicKey);
+          setPositions(pos);
+        }
+      } catch (e) {
+        setLoadError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [burnerPublicKey],
+  );
+
+  // Light poll: re-read just the displayed markets in ONE batched call
+  // and recompute their prices for `now` (no full discovery).
+  const marketsRef = useRef<LiveMarket[]>([]);
+  marketsRef.current = markets;
+  const resolvedRef = useRef<LiveMarket[]>([]);
+  resolvedRef.current = resolved;
+  const refreshStates = useCallback(async () => {
+    const current = marketsRef.current;
+    if (current.length === 0) return;
+    try {
+      const client = getReadOnlyClient();
+      const accounts = await fetchMarkets(
+        client,
+        current.map((m) => m.pda),
+      );
+      const now = Math.floor(Date.now() / 1000);
+      setMarkets((prev) =>
+        prev.map((m, i) => {
+          const acc = accounts[i];
+          if (!acc) return m;
+          return { ...m, account: acc, state: marketState(acc, now) };
+        }),
+      );
+      setUpdatedAt(Date.now());
+      if (burnerPublicKey) {
+        const pos = await fetchPositions(
+          client,
+          [...marketsRef.current, ...resolvedRef.current],
+          burnerPublicKey,
+        );
+        setPositions(pos);
+      }
+    } catch {
+      // keep the last prices on a failed poll
+    }
+  }, [burnerPublicKey]);
+
+  // Initial discovery + 20s light polling, paused while the tab is hidden.
+  const discoverRef = useRef(discoverAll);
+  discoverRef.current = discoverAll;
+  const refreshRef = useRef(refreshStates);
+  refreshRef.current = refreshStates;
+  useEffect(() => {
+    void discoverRef.current();
+    const tick = () => {
+      if (document.visibilityState === "hidden") return;
+      void refreshRef.current();
+    };
+    const t = setInterval(tick, POLL_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  // Search within the shown markets (soonest-ending 50).
+  const filteredMarkets = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return markets;
+    return markets.filter((m) => m.name.toLowerCase().includes(q));
+  }, [markets, query]);
+
+  // ---- trade quote (exact, via the pm-AMM helpers — never hand-rolled) ----
+  const amountRaw = useMemo(() => {
+    const n = parseFloat(tradeAmount);
+    return Number.isFinite(n) && n > 0 ? toRawUsdc(n) : 0;
+  }, [tradeAmount]);
+
+  const quote = useMemo(() => {
+    if (!selected || amountRaw <= 0) return null;
+    try {
+      const dir = tradeSide === "yes" ? "usdcToYes" : "usdcToNo";
+      return quoteSwap(selected.account, dir, amountRaw);
+    } catch {
+      return null;
+    }
+  }, [selected, tradeSide, amountRaw]);
+
+  async function buy() {
+    if (!burnerClient || !selected || !quote || amountRaw <= 0) return;
+    setTradeBusy(true);
+    setTradeError(null);
+    setTradeSig(null);
+    try {
+      const dir = tradeSide === "yes" ? "usdcToYes" : "usdcToNo";
+      const sig = await burnerClient.send.swap(
+        selected.pda,
+        dir,
+        amountRaw,
+        minOutput(quote),
+      );
+      setTradeSig(sig);
+      await burner.refresh();
+      await discoverAll();
+    } catch (e) {
+      setTradeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTradeBusy(false);
+    }
+  }
+
+  async function createMarket() {
+    if (!burnerClient) return;
+    const name = question.trim();
+    const price = parseFloat(pricePct);
+    const liq = parseFloat(liquidity);
+    if (!name || name.length > 64) {
+      setCreateError("Question must be 1–64 characters.");
+      return;
+    }
+    if (!Number.isFinite(price) || price < 1 || price > 99) {
+      setCreateError("Initial YES price must be 1–99%.");
+      return;
+    }
+    if (!Number.isFinite(liq) || liq < 1) {
+      setCreateError("Liquidity must be at least 1 mUSDC.");
+      return;
+    }
+    setCreateBusy(true);
+    setCreateError(null);
+    setCreateSig(null);
+    setCreateMarketId(null);
+    try {
+      const res = await burnerClient.send.createMarket({
+        name,
+        durationSecs,
+        initialPriceBps: Math.round(price * 100),
+        depositUsdc: liq,
+      });
+      setCreateSig(res.signature);
+      setCreateMarketId(res.marketId);
+      await burner.refresh();
+      await discoverAll();
+    } catch (e) {
+      setCreateError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreateBusy(false);
+    }
+  }
+
+  async function claim(market: LiveMarket) {
+    if (!burnerClient) return;
+    const key = `claim:${market.pda.toBase58()}`;
+    setActionBusy(key);
+    setActionError(null);
+    setActionSig(null);
+    try {
+      const sig = await burnerClient.send.claimWinnings(market.pda);
+      setActionSig(sig);
+      await burner.refresh();
+      await discoverAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
+  /** Manual resolution by the market's creator (no oracle — you pick). */
+  async function resolve(market: LiveMarket, side: "yes" | "no") {
+    if (!burnerClient) return;
+    const key = `resolve:${market.pda.toBase58()}:${side}`;
+    setActionBusy(key);
+    setActionError(null);
+    setActionSig(null);
+    try {
+      const sig = await burnerClient.send.resolveMarket(market.pda, side);
+      setActionSig(sig);
+      await discoverAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
+  // Positions joined with their market (live + resolved).
+  const positionRows = useMemo(() => {
+    const byPda = new Map<string, LiveMarket>();
+    for (const m of [...markets, ...resolved]) byPda.set(m.pda.toBase58(), m);
+    const rows: { market: LiveMarket; pos: MarketPosition }[] = [];
+    for (const [key, pos] of positions) {
+      const market = byPda.get(key);
+      if (market && (pos.yes > 0 || pos.no > 0)) rows.push({ market, pos });
+    }
+    return rows;
+  }, [markets, resolved, positions]);
+
+  const burnerReady = burner.status === "ready";
+  const burnerAddr = burnerPublicKey?.toBase58() ?? "";
+
+  return (
+    <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
+      <div className="mx-auto w-full max-w-2xl">
+        {/* Burner wallet — the devnet test wallet that signs trades. */}
+        <Card className="mb-3 py-0">
+          <CardContent className="flex items-center gap-3 px-4 py-3">
+            <HugeIcon icon={Wallet01Icon} size={20} className="shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold">
+                {burnerReady
+                  ? `Test wallet ${burnerAddr.slice(0, 4)}…${burnerAddr.slice(-4)}`
+                  : burner.status === "error"
+                    ? "Test wallet failed to fund"
+                    : "Setting up your test wallet…"}
+              </div>
+              <div className="truncate text-xs text-muted-foreground">
+                {burnerReady && burner.balances
+                  ? `${formatUsdcRaw(burner.balances.usdc * 1_000_000)} mUSDC · ${burner.balances.sol.toFixed(3)} SOL · devnet play money`
+                  : burner.status === "error"
+                    ? burner.error ?? "Faucet error — retry below."
+                    : "1,000 test mUSDC + SOL, free, no wallet needed."}
+              </div>
+            </div>
+            {burner.status === "error" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => burner.reset()}
+              >
+                Retry
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void burner.refresh()}
+                disabled={!burnerReady}
+              >
+                <HugeIcon icon={RefreshIcon} size={14} />
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Header row */}
+        <div className="mb-3 flex items-center gap-2 px-1">
+          <h2 className="flex-1 text-base font-bold">Live markets</h2>
+          <Badge variant="secondary">devnet</Badge>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void discoverAll(true)}
+            disabled={refreshing}
+          >
+            {refreshing ? (
+              <Loader2Icon className="size-4 animate-spin" />
+            ) : (
+              <HugeIcon icon={RefreshIcon} size={14} />
+            )}
+            Refresh
+          </Button>
+          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+            <HugeIcon icon={PlusSignIcon} size={14} />
+            Create market
+          </Button>
+        </div>
+
+        <div className="relative mb-3">
+          <HugeIcon
+            icon={Search01Icon}
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search markets…"
+            aria-label="Search markets"
+            className="h-11 rounded-full pl-9"
+          />
+        </div>
+        {loading ? (
+          <p className="px-1 text-sm text-muted-foreground">Loading devnet markets…</p>
+        ) : loadError ? (
+          <Card className="py-0">
+            <CardContent className="px-4 py-3.5 text-sm text-destructive">
+              Couldn&apos;t load markets: {loadError}
+            </CardContent>
+          </Card>
+        ) : markets.length === 0 ? (
+          <Card className="py-0">
+            <CardContent className="px-4 py-3.5 text-sm text-muted-foreground">
+              No live markets on devnet right now — create the first one.
+            </CardContent>
+          </Card>
+        ) : filteredMarkets.length === 0 ? (
+          <p className="px-1 text-sm text-muted-foreground">
+            No markets match “{query.trim()}”.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {filteredMarkets.map((m) => {
+              const yesPct = Math.round(m.state.price * 100);
+              const noPct = 100 - yesPct;
+              return (
+                <Card key={m.pda.toBase58()} className="py-0">
+                  <CardContent className="px-4 py-3.5">
+                    <div className="mb-2 flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
+                        {m.name}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                        <HugeIcon icon={Clock01Icon} size={13} />
+                        {formatTimeLeft(m.state.secondsLeft)}
+                      </span>
+                    </div>
+                    <div className="mb-2 flex gap-2">
+                      <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-center">
+                        <span className="block text-[11px] font-medium text-emerald-600">YES</span>
+                        <span className="block text-base font-bold tabular-nums text-emerald-600">
+                          {yesPct}%
+                        </span>
+                      </span>
+                      <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-1.5 text-center">
+                        <span className="block text-[11px] font-medium text-red-500">NO</span>
+                        <span className="block text-base font-bold tabular-nums text-red-500">
+                          {noPct}%
+                        </span>
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      className="h-9 w-full"
+                      onClick={() => {
+                        setSelected(m);
+                        setTradeSide("yes");
+                        setTradeAmount("5");
+                        setTradeError(null);
+                        setTradeSig(null);
+                      }}
+                    >
+                      Trade
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+
+        {updatedAt ? (
+          <p className="mt-3 px-1 text-xs text-muted-foreground">
+            Updated {new Date(updatedAt).toLocaleTimeString()} · prices refresh every 20s
+          </p>
+        ) : null}
+
+        {/* Positions */}
+        <Separator className="my-4" />
+        <h2 className="mb-2 px-1 text-base font-bold">My positions</h2>
+        {actionError ? (
+          <p className="mb-2 px-1 text-sm text-destructive">{actionError}</p>
+        ) : null}
+        {actionSig ? (
+          <p className="mb-2 px-1 text-sm text-muted-foreground">
+            Done —{" "}
+            <a
+              href={solscanTxUrl(actionSig, "devnet")}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              view on Solscan
+            </a>
+          </p>
+        ) : null}
+        {positionRows.length === 0 ? (
+          <p className="px-1 text-sm text-muted-foreground">
+            No positions yet — buy YES or NO on a market above.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {positionRows.map(({ market, pos }) => {
+              const winner = market.state.winner;
+              const won =
+                market.account.resolved &&
+                ((winner === "yes" && pos.yes > 0) || (winner === "no" && pos.no > 0));
+              const isAuthority =
+                burnerPublicKey != null &&
+                market.account.authority.equals(burnerPublicKey);
+              const expiredUnresolved =
+                !market.account.resolved && market.state.expired;
+              return (
+                <Card key={market.pda.toBase58()} className="py-0">
+                  <CardContent className="px-4 py-3.5">
+                    <div className="mb-1.5 flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                        {market.name}
+                      </span>
+                      {market.account.resolved ? (
+                        <Badge variant={won ? "default" : "secondary"}>
+                          {winner === "yes" ? "YES won" : "NO won"}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline">{formatTimeLeft(market.state.secondsLeft)}</Badge>
+                      )}
+                    </div>
+                    <div className="mb-2 flex gap-3 text-sm tabular-nums">
+                      <span className="text-emerald-600">YES {formatUsdcRaw(pos.yes)}</span>
+                      <span className="text-red-500">NO {formatUsdcRaw(pos.no)}</span>
+                    </div>
+                    {won ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-9"
+                        disabled={actionBusy === `claim:${market.pda.toBase58()}`}
+                        onClick={() => void claim(market)}
+                      >
+                        {actionBusy === `claim:${market.pda.toBase58()}` ? (
+                          <Loader2Icon className="size-4 animate-spin" />
+                        ) : null}
+                        Claim winnings
+                      </Button>
+                    ) : expiredUnresolved && isAuthority ? (
+                      <div className="flex gap-2">
+                        <span className="flex-1 self-center text-xs text-muted-foreground">
+                          Ended — you created this market. Resolve it:
+                        </span>
+                        {(["yes", "no"] as const).map((side) => (
+                          <Button
+                            key={side}
+                            type="button"
+                            variant={side === "yes" ? "default" : "outline"}
+                            size="sm"
+                            className="h-9"
+                            disabled={actionBusy === `resolve:${market.pda.toBase58()}:${side}`}
+                            onClick={() => void resolve(market, side)}
+                          >
+                            {side === "yes" ? "YES won" : "NO won"}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Trade dialog */}
+        <Dialog
+          open={selected !== null}
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
+        >
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle className="pr-6 leading-snug">{selected?.name}</DialogTitle>
+              <DialogDescription>
+                {selected ? (
+                  <>
+                    YES {Math.round(selected.state.price * 100)}% · NO{" "}
+                    {100 - Math.round(selected.state.price * 100)}% ·{" "}
+                    {formatTimeLeft(selected.state.secondsLeft)}
+                  </>
+                ) : null}
+              </DialogDescription>
+            </DialogHeader>
+            {selected ? (
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-2">
+                  {(["yes", "no"] as const).map((side) => (
+                    <Button
+                      key={side}
+                      type="button"
+                      variant={tradeSide === side ? "default" : "outline"}
+                      className={cn(
+                        "h-11 text-base font-bold",
+                        tradeSide === side && side === "yes" && "bg-emerald-600 hover:bg-emerald-700",
+                        tradeSide === side && side === "no" && "bg-red-500 hover:bg-red-600",
+                      )}
+                      onClick={() => setTradeSide(side)}
+                    >
+                      {side === "yes" ? "YES" : "NO"}
+                    </Button>
+                  ))}
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Amount (mUSDC)
+                  </label>
+                  <Input
+                    inputMode="decimal"
+                    value={tradeAmount}
+                    onChange={(e) => setTradeAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                    placeholder="5"
+                  />
+                </div>
+                {quote && amountRaw > 0 ? (
+                  <div className="rounded-md bg-muted px-3 py-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">You receive</span>
+                      <span className="font-semibold tabular-nums">
+                        ~{formatUsdcRaw(quote.out)} {tradeSide === "yes" ? "YES" : "NO"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Fee (2%)</span>
+                      <span className="tabular-nums">{formatUsdcRaw(quote.fee)} mUSDC</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Avg price</span>
+                      <span className="tabular-nums">
+                        {(quote.avgPrice * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+                {tradeError ? (
+                  <p className="text-sm text-destructive">{tradeError}</p>
+                ) : null}
+                {tradeSig ? (
+                  <p className="text-sm text-muted-foreground">
+                    Bought —{" "}
+                    <a
+                      href={solscanTxUrl(tradeSig, "devnet")}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      view on Solscan
+                    </a>
+                  </p>
+                ) : null}
+                <Button
+                  type="button"
+                  className="h-11"
+                  disabled={!burnerReady || !quote || tradeBusy || amountRaw <= 0}
+                  onClick={() => void buy()}
+                >
+                  {tradeBusy ? (
+                    <Loader2Icon className="size-4 animate-spin" />
+                  ) : null}
+                  {burnerReady
+                    ? `Buy ${tradeSide === "yes" ? "YES" : "NO"}`
+                    : "Setting up test wallet…"}
+                </Button>
+                <p className="text-center text-xs text-muted-foreground">
+                  Test trade on Solana devnet — play money, no real value.
+                </p>
+              </div>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+
+        {/* Create market dialog */}
+        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Create a market</DialogTitle>
+              <DialogDescription>
+                A YES/NO question anyone can trade on devnet. You&apos;ll resolve
+                it yourself when it ends.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Question
+                </label>
+                <Input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Will SOL be above $70 by Friday?"
+                  maxLength={64}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Duration
+                </label>
+                <Select
+                  value={String(durationSecs)}
+                  onValueChange={(v) => setDurationSecs(Number(v))}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DURATIONS.map((d) => (
+                      <SelectItem key={d.secs} value={String(d.secs)}>
+                        {d.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Initial YES price %
+                  </label>
+                  <Input
+                    inputMode="decimal"
+                    value={pricePct}
+                    onChange={(e) => setPricePct(e.target.value.replace(/[^0-9.]/g, ""))}
+                    placeholder="50"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Liquidity (mUSDC)
+                  </label>
+                  <Input
+                    inputMode="decimal"
+                    value={liquidity}
+                    onChange={(e) => setLiquidity(e.target.value.replace(/[^0-9.]/g, ""))}
+                    placeholder="50"
+                  />
+                </div>
+              </div>
+              {createError ? (
+                <p className="text-sm text-destructive">{createError}</p>
+              ) : null}
+              {createSig ? (
+                <p className="text-sm text-muted-foreground">
+                  Market created{createMarketId !== null ? ` (#${createMarketId})` : ""} —{" "}
+                  <a
+                    href={solscanTxUrl(createSig, "devnet")}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    view on Solscan
+                  </a>
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                className="h-11"
+                disabled={!burnerReady || createBusy}
+                onClick={() => void createMarket()}
+              >
+                {createBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
+                {burnerReady ? "Create market" : "Setting up test wallet…"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </div>
+  );
+}

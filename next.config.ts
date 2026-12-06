@@ -12,6 +12,13 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+    /* `@anchor-lang/core`'s browser build has a Node-only `require("fs")`
+       (NodeWallet.local, never called in the browser) that Turbopack
+       can't resolve for the client bundle. Stub it to an empty module.
+       The app's own server code never uses `fs`. */
+    resolveAlias: {
+      fs: "./lib/empty-module.ts",
+    },
   },
   async headers() {
     return [

@@ -6,13 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
 import { cn } from "@/lib/utils";
-import type { CoinQuote } from "@/lib/coins";
+import type { AddedCoin, CoinQuote } from "@/lib/coins";
 
 /**
  * Home Page — lists all the coins one by one, with live price and 24h
- * change. Refreshes every 30s.
+ * change. Refreshes every 30s. `added` are coins the user added from
+ * the Home search bar (priced via /api/coins ?extra=).
  */
-export function CoinsHome() {
+export function CoinsHome({ added = [] }: { added?: AddedCoin[] }) {
   const [quotes, setQuotes] = useState<CoinQuote[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -27,9 +28,18 @@ export function CoinsHome() {
     );
   }, [quotes, query]);
 
+  const extraKey = useMemo(
+    () => added.map((c) => c.yahooSymbol).sort().join(","),
+    [added]
+  );
+
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/coins");
+      const url =
+        extraKey.length > 0
+          ? `/api/coins?extra=${encodeURIComponent(JSON.stringify(added))}`
+          : "/api/coins";
+      const res = await fetch(url);
       const data = (await res.json()) as { quotes?: CoinQuote[] };
       if (Array.isArray(data.quotes)) setQuotes(data.quotes);
       setUpdatedAt(Date.now());
@@ -38,7 +48,7 @@ export function CoinsHome() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [added, extraKey]);
 
   useEffect(() => {
     void load();
@@ -83,21 +93,26 @@ export function CoinsHome() {
               return (
                 <Card key={q.symbol} className="py-0">
                   <CardContent className="flex items-center gap-3 px-4 py-3.5">
-                    <img
-                      src={q.iconUrl}
-                      alt={`${q.name} logo`}
-                      className="h-10 w-10 shrink-0 rounded-full object-cover"
-                      loading="lazy"
-                      onError={(e) => {
-                        // If a logo fails to load, fall back to the letter.
-                        const img = e.currentTarget;
-                        img.style.display = "none";
-                        const fallback = img.nextElementSibling as HTMLElement | null;
-                        if (fallback) fallback.style.display = "flex";
-                      }}
-                    />
+                    {q.iconUrl ? (
+                      <img
+                        src={q.iconUrl}
+                        alt={`${q.name} logo`}
+                        className="h-10 w-10 shrink-0 rounded-full object-cover"
+                        loading="lazy"
+                        onError={(e) => {
+                          // If a logo fails to load, fall back to the letter.
+                          const img = e.currentTarget;
+                          img.style.display = "none";
+                          const fallback = img.nextElementSibling as HTMLElement | null;
+                          if (fallback) fallback.style.display = "flex";
+                        }}
+                      />
+                    ) : null}
                     <span
-                      className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary"
+                      className={cn(
+                        "h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary",
+                        q.iconUrl ? "hidden" : "flex"
+                      )}
                     >
                       {q.symbol.slice(0, 2)}
                     </span>

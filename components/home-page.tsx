@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
 import { useErrorToasts } from "@/components/error-toasts";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon, Loader2Icon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -21,6 +21,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { StockSearch } from "@/components/stock-search";
 import { CoinsHome } from "@/components/coins-home";
+import { PredictionMarkets } from "@/components/prediction-markets";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
 import { TerminalChart, type TF } from "@/components/terminal-chart";
 import { TerminalView } from "@/components/terminal-view";
@@ -31,6 +32,7 @@ import { PriceAlertsEngine } from "@/components/price-alerts-engine";
 import { HugeIcon } from "@/components/huge-icon";
 import { InstallAppButton } from "@/components/install-app-button";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
+import { displaySymbol, loadAddedCoins, saveAddedCoins, type AddedCoin } from "@/lib/coins";
 import { useSavedStocks } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
@@ -40,7 +42,7 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "canvas" | "chart" | "terminal" | "markets" | "news";
+type View = "home" | "predictions" | "canvas" | "chart" | "terminal" | "markets" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 const RAFTA_CACHE_KEY = "stock-rafta-cache";
@@ -62,6 +64,12 @@ export default function Home() {
   const { connected, publicKey, wallet, disconnect } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [view, setView] = useState<View>("home");
+  // Coins the user added to the Home list from the header search bar.
+  // Persisted in localStorage; CoinsHome prices them via /api/coins?extra=.
+  const [addedCoins, setAddedCoins] = useState<AddedCoin[]>(() => loadAddedCoins());
+  useEffect(() => {
+    saveAddedCoins(addedCoins);
+  }, [addedCoins]);
   // Entry gate: if this device hasn't entered via /login yet, send
   // them there. /login sets tiger-trade-entered and sends them back.
   useEffect(() => {
@@ -175,7 +183,7 @@ export default function Home() {
         if (parsed && typeof parsed === "object") {
           const nextSymbol = typeof parsed.chartSymbol === "string" && parsed.chartSymbol ? parsed.chartSymbol : "AAPL";
           const nextRange = typeof parsed.raftaRange === "string" ? (parsed.raftaRange as TF) : "1D";
-          if (parsed.view === "home" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
+          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
           if (typeof parsed.chartSymbol === "string" && parsed.chartSymbol) setChartSymbol(parsed.chartSymbol);
           if (typeof parsed.chartTf === "string") setChartTf(parsed.chartTf as TF);
           if (typeof parsed.raftaRange === "string") setRaftaRange(parsed.raftaRange as TF);
@@ -317,6 +325,31 @@ export default function Home() {
     });
   }, [isTouchLayout]);
 
+  // Add a coin to the Home list from the header search bar (deduped).
+  const addCoin = useCallback((stock: Stock) => {
+    const coin: AddedCoin = {
+      symbol: displaySymbol(stock.symbol),
+      name: stock.name,
+      yahooSymbol: stock.symbol,
+    };
+    setAddedCoins((prev) =>
+      prev.some((c) => c.yahooSymbol === coin.yahooSymbol) ? prev : [...prev, coin],
+    );
+  }, []);
+
+  // Home header search bar (pill trigger for the StockSearch dialog).
+  const homeSearchBar = (widthClass: string) => (
+    <span
+      className={cn(
+        "flex h-7 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground shadow-sm",
+        widthClass,
+      )}
+    >
+      <HugeIcon icon={Search01Icon} size={14} className="shrink-0" />
+      <span className="truncate">Search coins…</span>
+    </span>
+  );
+
   const clearCanvas = useCallback(() => {
     setPlaced([]);
     countRef.current = 0;
@@ -425,6 +458,7 @@ export default function Home() {
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
     { id: "home", label: "Home", icon: <HugeIcon icon={Bitcoin01Icon} size={16} /> },
+    { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={16} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={16} /> },
     { id: "chart", label: "Chart", icon: <HugeIcon icon={ChartLineData01Icon} size={16} /> },
     { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={16} /> },
@@ -605,6 +639,9 @@ export default function Home() {
           </div>
         </div>
         <div className="hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
+          {view === "home" && (
+            <StockSearch onAdd={addCoin} trigger={homeSearchBar("w-56")} />
+          )}
           {view === "canvas" && (
             <button
               type="button"
@@ -667,7 +704,13 @@ export default function Home() {
               <span className="truncate">{currentView.label}</span>
             </span>
           )}
-          <div className="min-w-0 flex-1" />
+          {view === "home" ? (
+            <div className="min-w-0 flex-1">
+              <StockSearch onAdd={addCoin} trigger={homeSearchBar("w-full")} />
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1" />
+          )}
           {view === "canvas" && (
             <button
               type="button"
@@ -695,7 +738,9 @@ export default function Home() {
       <PriceAlertsEngine />
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {view === "home" ? (
-          <CoinsHome />
+          <CoinsHome added={addedCoins} />
+        ) : view === "predictions" ? (
+          <PredictionMarkets />
         ) : view === "canvas" ? (
           <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenChart={openChart} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
         ) : view === "chart" ? (

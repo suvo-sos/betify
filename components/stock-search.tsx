@@ -1,26 +1,27 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown01Icon, Bookmark01Icon, BookmarkAdd01Icon, PlusSignIcon, Search01Icon, Tick01Icon } from "@hugeicons/core-free-icons";
-import { STOCKS, marketFlag, type Market, type Stock } from "@/lib/stocks";
+import { Bookmark01Icon, BookmarkAdd01Icon, PlusSignIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { STOCKS, type Stock } from "@/lib/stocks";
 import { useSavedStocks } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { HugeIcon } from "./huge-icon";
 import { StockLogo } from "./stock-logo";
 
-type MarketFilter = "All" | Market;
-
-const MARKETS: MarketFilter[] = ["All", "New York", "Hong Kong", "China", "India"];
-
 const POPULAR = ["AAPL", "NVDA", "TSLA", "0700.HK", "9988.HK", "600519.SS", "300750.SZ", "RELIANCE.NS"];
 
 type SearchResponse = { results?: Stock[] };
 
-export function StockSearch({ onAdd }: { onAdd: (stock: Stock) => void }) {
+export function StockSearch({
+  onAdd,
+  trigger,
+}: {
+  onAdd: (stock: Stock) => void;
+  /** Optional custom trigger (e.g. a search bar). Defaults to a small + button. */
+  trigger?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [market, setMarket] = useState<MarketFilter>("All");
-  const [menuOpen, setMenuOpen] = useState(false);
   // Live server results (Yahoo search via /api/search). Null = not fetched yet.
   const [serverResults, setServerResults] = useState<Stock[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -55,17 +56,16 @@ export function StockSearch({ onAdd }: { onAdd: (stock: Stock) => void }) {
   // Instant local matches — shown immediately while the live search runs.
   const localResults = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = STOCKS.filter((s) => market === "All" || s.market === market);
     if (!q) {
       return POPULAR.map((sym) => STOCKS.find((s) => s.symbol === sym)!).filter(Boolean);
     }
-    return list.filter(
+    return STOCKS.filter(
       (s) =>
         s.symbol.toLowerCase().includes(q) ||
         s.name.toLowerCase().includes(q) ||
         s.market.toLowerCase().includes(q),
     );
-  }, [query, market]);
+  }, [query]);
 
   // Live Yahoo search, debounced 200ms, with a client-side cache so repeat
   // queries return in a few ms. Local results stay visible while it loads.
@@ -126,12 +126,10 @@ export function StockSearch({ onAdd }: { onAdd: (stock: Stock) => void }) {
     for (const s of [...(serverResults ?? []), ...localResults]) {
       if (seen.has(s.symbol)) continue;
       seen.add(s.symbol);
-      if (market !== "All" && s.market !== market && s.market !== "Other") continue;
-      if (market !== "All" && s.market === "Other") continue;
       merged.push(s);
     }
     return merged;
-  }, [query, market, serverResults, localResults]);
+  }, [query, serverResults, localResults]);
 
   const add = (s: Stock) => {
     onAdd(s);
@@ -141,6 +139,13 @@ export function StockSearch({ onAdd }: { onAdd: (stock: Stock) => void }) {
   };
 
   if (!open) {
+    if (trigger) {
+      return (
+        <span onClick={() => setOpen(true)} className="contents cursor-pointer">
+          {trigger}
+        </span>
+      );
+    }
     return (
       <button
         type="button"
@@ -163,42 +168,9 @@ export function StockSearch({ onAdd }: { onAdd: (stock: Stock) => void }) {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search stocks, tickers, companies, or indices across all markets…"
+            placeholder="Search stocks, tickers, companies, or indices…"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/45"
           />
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-haspopup="listbox"
-              aria-expanded={menuOpen}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium"
-            >
-              {market === "All" ? "Market: All" : `Market: ${marketFlag(market)}`}
-              <HugeIcon icon={ArrowDown01Icon} size={14} className={cn("transition-transform", menuOpen && "rotate-180")} />
-            </button>
-            {menuOpen && (
-              <ul role="listbox" className="absolute right-0 top-full z-10 mt-1 w-44 overflow-hidden rounded-md border border-border bg-card shadow-lg">
-                {MARKETS.map((m) => (
-                  <li key={m}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={market === m}
-                      onClick={() => { setMarket(m); setMenuOpen(false); }}
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-secondary"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <span>{m === "All" ? "🌐" : marketFlag(m)}</span>
-                        <span>{m === "All" ? "All exchanges" : m}</span>
-                      </span>
-                      {market === m && <HugeIcon icon={Tick01Icon} size={14} className="text-accent" />}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
           <kbd className="hidden shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">ESC</kbd>
         </div>
         <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
@@ -262,7 +234,7 @@ export function StockSearch({ onAdd }: { onAdd: (stock: Stock) => void }) {
           {query.trim()
             ? liveOk === false
               ? "Yahoo search unavailable — showing local list only"
-              : `Live Yahoo Finance search · thousands of stocks · ${marketFlag("New York")} ${marketFlag("Hong Kong")} ${marketFlag("China")} ${marketFlag("India")}`
+              : "Live Yahoo Finance search · thousands of stocks"
             : "Popular stocks · type to search thousands via Yahoo Finance"}
         </p>
       </div>

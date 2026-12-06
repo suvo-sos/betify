@@ -33,7 +33,7 @@ export const viewport: Viewport = {
   // hijack those gestures. The canvas has its own zoom controls instead.
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#F97316",
+  themeColor: "#2391FF",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

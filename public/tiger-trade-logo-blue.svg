@@ -1,27 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <rect x="0" y="0" width="1024" height="1024" rx="220" fill="#2391FF"/>
-<circle cx="512.0" cy="212.0" r="30" fill="#FFFFFF"/>
-<circle cx="589.6" cy="222.2" r="30" fill="#FFFFFF"/>
-<circle cx="662.0" cy="252.2" r="30" fill="#FFFFFF"/>
-<circle cx="724.1" cy="299.9" r="30" fill="#FFFFFF"/>
-<circle cx="771.8" cy="362.0" r="30" fill="#FFFFFF"/>
-<circle cx="801.8" cy="434.4" r="30" fill="#FFFFFF"/>
-<circle cx="812.0" cy="512.0" r="30" fill="#FFFFFF"/>
-<circle cx="801.8" cy="589.6" r="30" fill="#FFFFFF"/>
-<circle cx="771.8" cy="662.0" r="30" fill="#FFFFFF"/>
-<circle cx="724.1" cy="724.1" r="30" fill="#FFFFFF"/>
-<circle cx="662.0" cy="771.8" r="30" fill="#FFFFFF"/>
-<circle cx="589.6" cy="801.8" r="30" fill="#FFFFFF"/>
-<circle cx="512.0" cy="812.0" r="30" fill="#FFFFFF"/>
-<circle cx="434.4" cy="801.8" r="30" fill="#FFFFFF"/>
-<circle cx="362.0" cy="771.8" r="30" fill="#FFFFFF"/>
-<circle cx="299.9" cy="724.1" r="30" fill="#FFFFFF"/>
-<circle cx="252.2" cy="662.0" r="30" fill="#FFFFFF"/>
-<circle cx="222.2" cy="589.6" r="30" fill="#FFFFFF"/>
-<circle cx="212.0" cy="512.0" r="30" fill="#FFFFFF"/>
-<circle cx="222.2" cy="434.4" r="30" fill="#FFFFFF"/>
-<circle cx="252.2" cy="362.0" r="30" fill="#FFFFFF"/>
-<circle cx="299.9" cy="299.9" r="30" fill="#FFFFFF"/>
-<circle cx="362.0" cy="252.2" r="30" fill="#FFFFFF"/>
-<circle cx="434.4" cy="222.2" r="30" fill="#FFFFFF"/>
+<rect x="530" y="232" width="262" height="262" fill="#FFFFFF"/>
+<rect x="232" y="530" width="262" height="262" fill="#FFFFFF"/>
 </svg>

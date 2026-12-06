@@ -14,7 +14,8 @@ import type { NextRequest } from "next/server";
 
 function authed(request: NextRequest): boolean {
   const token = process.env.SITE_AUTH_TOKEN || "";
-  if (!token) return false;
+  // No token configured (e.g. public Tiger Trade demo worker) → gate off.
+  if (!token) return true;
   return request.cookies.get("stock-auth")?.value === token;
 }
 

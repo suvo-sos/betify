@@ -488,12 +488,14 @@ export default function Home() {
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
           {view === "home" ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5">
-              <img src="/tiger-trade-mark-blue.svg" alt="" className="h-5 w-5" />
-              <span className={cn(spaceGrotesk.className, "text-base font-bold tracking-tight text-[#2391FF]")}>
-                Tiger Trade
-              </span>
-            </span>
+            <button
+              type="button"
+              aria-label="Open menu"
+              onClick={() => setMenuOpen(true)}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            >
+              <HugeIcon icon={LayoutAlignRightIcon} size={18} />
+            </button>
           ) : (
             <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
               {currentView.icon}
@@ -520,14 +522,29 @@ export default function Home() {
           )}
           {view === "canvas" && <StockSearch onAdd={addStock} />}
           {view === "news" && newsControl}
-          <button
-            type="button"
-            aria-label="Open menu"
-            onClick={() => setMenuOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={LayoutAlignRightIcon} size={18} />
-          </button>
+          {view === "home" ? (
+            <button
+              type="button"
+              aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            >
+              {mounted ? (
+                <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={18} />
+              ) : (
+                <span className="h-4 w-4" />
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label="Open menu"
+              onClick={() => setMenuOpen(true)}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            >
+              <HugeIcon icon={LayoutAlignRightIcon} size={18} />
+            </button>
+          )}
         </div>
       </header>
       <PriceAlertsEngine />

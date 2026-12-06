@@ -19,8 +19,8 @@ import { HeroField, useReducedMotion } from "@/components/hero-field";
  * device so it only shows once.
  */
 
-const TITLE_LINES = ["Bet on what", "you believe"];
-const TAGLINE = "Type a belief. Get a trade. Prediction markets on Solana.";
+const TITLE_LINES = ["Your belief.", "Your bet."];
+const TAGLINE = "Type a belief. Get a market. Bet on Solana.";
 
 export default function Login() {
   const router = useRouter();
@@ -113,7 +113,7 @@ export default function Login() {
       </div>
 
       <div className="tt-hero-copy flex min-h-0 flex-1 flex-col items-center justify-center px-5">
-        <h1 className="tt-hero-title" aria-label="Bet on what you believe">
+        <h1 className="tt-hero-title" aria-label="Your belief. Your bet.">
           {TITLE_LINES.map((line, li) => (
             <span key={li} className="tt-hero-title-line">
               {Array.from(line).map((ch) => {
@@ -138,21 +138,20 @@ export default function Login() {
           </span>
         </p>
 
-        <div className="tt-hero-ctas mt-10 flex w-full max-w-sm flex-col items-center gap-3">
+        <div className="tt-hero-ctas mt-20 flex w-full max-w-md flex-row items-center gap-3">
           <Button
             type="button"
             size="lg"
             onClick={() => setPickerOpen(true)}
-            className="h-14 w-full rounded-full bg-white text-lg font-bold text-[#2391FF] shadow-lg hover:bg-white/90"
+            className="h-14 flex-1 rounded-full bg-white text-lg font-bold text-[#2391FF] shadow-lg hover:bg-white/90"
           >
             Connect Wallet
           </Button>
           <Button
             type="button"
-            variant="ghost"
             size="lg"
             onClick={enter}
-            className="h-12 w-full rounded-full text-base font-semibold text-white/90 hover:bg-white/10 hover:text-white"
+            className="h-14 flex-1 rounded-md bg-[#ACEF3E] text-base font-bold text-[#0c0e13] shadow-lg"
           >
             Skip
           </Button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Analytics01Icon, ArrowDown01Icon, ArrowUp01Icon, Bookmark01Icon, BookmarkAdd01Icon, Cancel01Icon, ChartLineData01Icon, CommandLineIcon, Copy01Icon, Delete02Icon, FitToScreenIcon, HelpCircleIcon, InformationCircleIcon, NewspaperIcon, NoteIcon, PackageIcon, Tag01Icon, UserMultiple02Icon, ZoomInIcon, ZoomOutIcon } from "@hugeicons/core-free-icons";
+import { Analytics01Icon, ArrowDown01Icon, ArrowUp01Icon, Bookmark01Icon, BookmarkAdd01Icon, Cancel01Icon, CommandLineIcon, Copy01Icon, Delete02Icon, FitToScreenIcon, HelpCircleIcon, InformationCircleIcon, NewspaperIcon, NoteIcon, PackageIcon, Tag01Icon, UserMultiple02Icon, ZoomInIcon, ZoomOutIcon } from "@hugeicons/core-free-icons";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { currencySymbol, fetchStats, formatCompact, formatPrice, formatStatsText, type StockStats } from "@/lib/stats";
 import { useTouchLayout } from "@/lib/use-touch-layout";
@@ -119,13 +119,11 @@ function connectorColors(key: string) {
 export function TerminalCanvas({
   placed,
   setPlaced,
-  onOpenChart,
   onOpenTerminal,
   clearSignal = 0,
 }: {
   placed: PlacedCard[];
   setPlaced: React.Dispatch<React.SetStateAction<PlacedCard[]>>;
-  onOpenChart: (stock: Stock) => void;
   onOpenTerminal: (stock: Stock) => void;
   clearSignal?: number;
 }) {
@@ -1144,12 +1142,6 @@ export function TerminalCanvas({
                 <button type="button" className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/10 hover:text-accent" onClick={() => { createCompetitorsCard(popup.stock, popupStockCard); setPopup(null); }}>
                   <HugeIcon icon={UserMultiple02Icon} size={16} className="text-muted-foreground transition-colors group-hover:text-accent" />
                   Show Competitors
-                </button>
-              </li>
-              <li>
-                <button type="button" className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/10 hover:text-accent" onClick={() => { onOpenChart(popup.stock); setPopup(null); }}>
-                  <HugeIcon icon={ChartLineData01Icon} size={16} className="text-muted-foreground transition-colors group-hover:text-accent" />
-                  Open Chart
                 </button>
               </li>
               <li>

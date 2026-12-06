@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalculatorIcon,
   Cancel01Icon,
-  ChartLineIcon,
   News01Icon,
   PlusSignIcon,
   Search01Icon,
@@ -16,12 +15,11 @@ import { cn } from "@/lib/utils";
 import { HugeIcon } from "./huge-icon";
 import { StockLogo } from "./stock-logo";
 
-export type CommandActionType = "chart" | "terminal" | "news" | "financials" | "add";
+export type CommandActionType = "terminal" | "news" | "financials" | "add";
 
 export type CommandAction = { type: CommandActionType; symbol: string; name?: string };
 
 const ACTIONS: { type: CommandActionType; label: string; icon: IconSvgElement }[] = [
-  { type: "chart", label: "Open chart", icon: ChartLineIcon },
   { type: "terminal", label: "Open terminal", icon: TerminalIcon },
   { type: "news", label: "Open news", icon: News01Icon },
   { type: "financials", label: "Open financials", icon: CalculatorIcon },
@@ -35,7 +33,7 @@ type SearchResponse = { results?: Stock[] };
 /**
  * Command palette (Ctrl+K). Searches the same /api/search endpoint as
  * StockSearch (live Yahoo, local 77-ticker list as instant fallback).
- * Picking a result shows five function choices for that stock; picking
+ * Picking a result shows four function choices for that stock; picking
  * one fires onAction and closes the palette. The coordinator owns the
  * Ctrl+K shortcut and the header button — this is only the palette.
  */

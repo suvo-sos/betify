@@ -4,7 +4,6 @@ import * as React from "react";
 import {
   Bookmark01Icon,
   Cancel01Icon,
-  ChartLineData01Icon,
   Delete02Icon,
   News01Icon,
   PlusSignIcon,
@@ -21,13 +20,11 @@ export function SavedStocksPanel({
   onClose,
   onAddToCanvas,
   onOpenNews,
-  onOpenChart,
 }: {
   open: boolean;
   onClose: () => void;
   onAddToCanvas: (stock: Stock) => void;
   onOpenNews: (stock: Stock) => void;
-  onOpenChart: (stock: Stock) => void;
 }) {
   const [saved, , unsave] = useSavedStocks();
 
@@ -49,11 +46,6 @@ export function SavedStocksPanel({
 
   const openNews = (s: SavedStock) => {
     onOpenNews(toStock(s));
-    onClose();
-  };
-
-  const openChart = (s: SavedStock) => {
-    onOpenChart(toStock(s));
     onClose();
   };
 
@@ -90,7 +82,7 @@ export function SavedStocksPanel({
                   <button
                     type="button"
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                    onClick={() => openChart(s)}
+                    onClick={() => openNews(s)}
                   >
                     <StockLogo symbol={s.symbol} name={s.name} domain={s.domain} size={32} />
                     <span className="min-w-0 flex-1">
@@ -123,17 +115,6 @@ export function SavedStocksPanel({
                       onClick={() => openNews(s)}
                     >
                       <HugeIcon icon={News01Icon} size={16} />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Open chart for ${s.symbol}`}
-                      title="Chart"
-                      className="h-8 w-8"
-                      onClick={() => openChart(s)}
-                    >
-                      <HugeIcon icon={ChartLineData01Icon} size={16} />
                     </Button>
                     <Button
                       type="button"

@@ -198,12 +198,10 @@ export function TerminalView({
   stock,
   placedSymbols,
   onSelect,
-  onOpenChart,
 }: {
   stock: Stock;
   placedSymbols: string[];
   onSelect: (stock: Stock) => void;
-  onOpenChart: (stock: Stock) => void;
 }) {
   const [summary, setSummary] = useState<AnyObj | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
@@ -458,17 +456,6 @@ export function TerminalView({
               >
                 <HugeIcon icon={BookmarkAdd01Icon} size={14} />
                 <span className="hidden sm:inline">Watchlist</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label="Open chart"
-                onClick={() => onOpenChart(stock)}
-                className="h-8 px-2"
-              >
-                <HugeIcon icon={ChartLineData02Icon} size={14} />
-                <span className="hidden sm:inline">Chart</span>
               </Button>
               <Button
                 type="button"

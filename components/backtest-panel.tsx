@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchChartSeries, type Candle } from "@/lib/stats";
 import { PAPER_STARTING_CASH_INR, formatInr } from "@/lib/paper-trading";
-import type { TF } from "./terminal-chart";
 import { cn } from "@/lib/utils";
 
-// Same range/interval values as the chart (components/terminal-chart.tsx).
+// Timeframe for the backtest range/interval lookup. (Was imported from
+// components/terminal-chart.tsx, which was removed with the Chart view.)
+export type TF = "1D" | "1W" | "1M" | "2M" | "3M" | "4M" | "5M" | "6M" | "1Y" | "5Y" | "MAX";
+
 const TF_CONFIG: Record<TF, { range: string; interval: string }> = {
   "1D": { range: "1d", interval: "5m" },
   "1W": { range: "5d", interval: "15m" },

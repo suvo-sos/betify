@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { useErrorToasts } from "@/components/error-toasts";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, Home01Icon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
-import { ChevronDownIcon, Loader2Icon } from "lucide-react";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, Home01Icon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
 import { SavedStocksPanel } from "@/components/saved-stocks-panel";
@@ -27,7 +26,6 @@ import { BeliefAgent } from "@/components/belief-agent";
 import { PerpsTrading } from "@/components/perps-trading";
 import { PositionsView } from "@/components/positions-view";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
-import { TerminalChart, type TF } from "@/components/terminal-chart";
 import { TerminalView } from "@/components/terminal-view";
 import { MarketsView } from "@/components/markets-view";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
@@ -45,24 +43,17 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "chart" | "terminal" | "markets" | "news";
+type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "terminal" | "markets" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
-const RAFTA_CACHE_KEY = "stock-rafta-cache";
 
 type PersistedAppState = {
   view?: View;
-  chartSymbol?: string;
-  chartTf?: TF;
-  raftaRange?: TF;
   terminalSymbol?: string;
-  chartNews?: Array<{ title: string; link: string; publisher: string; publishedAt: number | null; preview: string }>;
-  chartFinancials?: Array<{ period: string; endDate: number | null; totalRevenue: number | null; grossProfit: number | null; netIncome: number | null; operatingIncome: number | null }>;
   aiAttachment?: { title: string; link: string; publisher?: string; publishedAt?: number | null; preview?: string } | null;
 };
 
 export default function Home() {
-  const { pushError } = useErrorToasts();
   const router = useRouter();
   const { connected, publicKey, wallet, disconnect } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -93,16 +84,6 @@ export default function Home() {
   const [newsTimeRange, setNewsTimeRange] = useState("all");
   const [newsSymbol, setNewsSymbol] = useState<Stock | null>(null);
   const [newsIndustry, setNewsIndustry] = useState<string | null>(null);
-  const [chartSymbol, setChartSymbol] = useState("AAPL");
-  // The full stock for the chart (name/exchange/domain), so the chart
-  // header and Save use the real details even for searched stocks that
-  // aren't in the bundled list. Falls back to stockBySymbol(symbol).
-  const [chartStock, setChartStock] = useState<Stock | null>(null);
-  const [chartTf, setChartTf] = useState<TF>("1Y");
-  const [raftaRange, setRaftaRange] = useState<TF>("1D");
-  const [raftaLoading, setRaftaLoading] = useState(false);
-  const [chartNews, setChartNews] = useState<Array<{ title: string; link: string; publisher: string; publishedAt: number | null; preview: string }>>([]);
-  const [chartFinancials, setChartFinancials] = useState<Array<{ period: string; endDate: number | null; totalRevenue: number | null; grossProfit: number | null; netIncome: number | null; operatingIncome: number | null }>>([]);
   const [aiAttachment, setAiAttachment] = useState<{ title: string; link: string; publisher?: string; publishedAt?: number | null; preview?: string } | null>(null);
   const [terminalSymbol, setTerminalSymbol] = useState("AAPL");
   const [placed, setPlaced] = useState<PlacedCard[]>([]);
@@ -115,7 +96,6 @@ export default function Home() {
   const appStateJustLoadedRef = useRef(false);
   const [syncedReady, setSyncedReady] = useState(false);
   const themeRef = useRef<string | undefined>(undefined);
-  const restoredRaftaKeyRef = useRef<string | null>(null);
   const domainResolveRef = useRef<Set<string>>(new Set());
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -126,7 +106,7 @@ export default function Home() {
   // AI chat is one instance, opened from the header icon or the sidebar row.
   const [aiOpen, setAiOpen] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
-  const { account, totalInr, refreshPrices } = usePaperAccount();
+  const { totalInr } = usePaperAccount();
   const [savedStocks] = useSavedStocks();
   const isTouchLayout = useTouchLayout();
 
@@ -175,19 +155,9 @@ export default function Home() {
       if (appRaw) {
         const parsed = JSON.parse(appRaw) as PersistedAppState;
         if (parsed && typeof parsed === "object") {
-          const nextSymbol = typeof parsed.chartSymbol === "string" && parsed.chartSymbol ? parsed.chartSymbol : "AAPL";
-          const nextRange = typeof parsed.raftaRange === "string" ? (parsed.raftaRange as TF) : "1D";
-          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "news") setView(parsed.view);
-          if (typeof parsed.chartSymbol === "string" && parsed.chartSymbol) setChartSymbol(parsed.chartSymbol);
-          if (typeof parsed.chartTf === "string") setChartTf(parsed.chartTf as TF);
-          if (typeof parsed.raftaRange === "string") setRaftaRange(parsed.raftaRange as TF);
+          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "terminal" || parsed.view === "news") setView(parsed.view);
           if (typeof parsed.terminalSymbol === "string" && parsed.terminalSymbol) setTerminalSymbol(parsed.terminalSymbol);
-          if (Array.isArray(parsed.chartNews)) setChartNews(parsed.chartNews);
-          if (Array.isArray(parsed.chartFinancials)) setChartFinancials(parsed.chartFinancials);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
-          if (Array.isArray(parsed.chartNews) || Array.isArray(parsed.chartFinancials)) {
-            restoredRaftaKeyRef.current = `${nextSymbol}::${nextRange}`;
-          }
         }
       }
     } catch {
@@ -232,28 +202,6 @@ export default function Home() {
   }, [theme, syncedReady]);
 
   useEffect(() => {
-    const key = `${chartSymbol}::${raftaRange}`;
-    if (restoredRaftaKeyRef.current === key) {
-      restoredRaftaKeyRef.current = null;
-      return;
-    }
-    try {
-      const raw = getSyncedValue(RAFTA_CACHE_KEY);
-      const cache = raw ? (JSON.parse(raw) as Record<string, { news: Array<{ title: string; link: string; publisher: string; publishedAt: number | null; preview: string }>; financials: Array<{ period: string; endDate: number | null; totalRevenue: number | null; grossProfit: number | null; netIncome: number | null; operatingIncome: number | null }> }>) : {};
-      const hit = cache[key];
-      if (hit && Array.isArray(hit.news) && Array.isArray(hit.financials)) {
-        setChartNews(hit.news);
-        setChartFinancials(hit.financials);
-        return;
-      }
-    } catch {
-      // ignore cache errors
-    }
-    setChartNews([]);
-    setChartFinancials([]);
-  }, [chartSymbol, raftaRange]);
-
-  useEffect(() => {
     if (!loadedRef.current) return;
     if (justLoadedRef.current) {
       justLoadedRef.current = false;
@@ -275,19 +223,14 @@ export default function Home() {
     try {
       const state: PersistedAppState = {
         view,
-        chartSymbol,
-        chartTf,
-        raftaRange,
         terminalSymbol,
-        chartNews,
-        chartFinancials,
         aiAttachment,
       };
       setSyncedValue(APP_STATE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage errors
     }
-  }, [view, chartSymbol, chartTf, raftaRange, terminalSymbol, chartNews, chartFinancials, aiAttachment]);
+  }, [view, terminalSymbol, aiAttachment]);
 
   useEffect(() => {
     const missing = placed.filter((c) => !c.stock.domain && !domainResolveRef.current.has(c.stock.symbol));
@@ -345,12 +288,6 @@ export default function Home() {
     setClearSignal((n) => n + 1);
   }, []);
 
-  const openChart = useCallback((stock: Stock) => {
-    setChartSymbol(stock.symbol);
-    setChartStock(stock);
-    setView("chart");
-  }, []);
-
   const openTerminal = useCallback((stock: Stock) => {
     setTerminalSymbol(stock.symbol);
     setView("terminal");
@@ -367,74 +304,13 @@ export default function Home() {
         currency: "USD",
         domain: "",
       };
-    if (a.type === "chart") openChart(stock);
-    else if (a.type === "terminal" || a.type === "news" || a.type === "financials") openTerminal(stock);
+    if (a.type === "terminal" || a.type === "news" || a.type === "financials") openTerminal(stock);
     else if (a.type === "add") {
       addStock(stock);
       setView("canvas");
     }
-  }, [openChart, openTerminal, addStock]);
+  }, [openTerminal, addStock]);
 
-  const runRafta = useCallback(async () => {
-    if (raftaLoading) return;
-    setChartTf(raftaRange);
-    setRaftaLoading(true);
-    setChartNews([]);
-    setChartFinancials([]);
-    const rangeMsMap: Record<string, number | null> = { "1D": 86400000, "1W": 7*86400000, "1M": 30*86400000, "2M": 60*86400000, "3M": 90*86400000, "4M": 120*86400000, "5M": 150*86400000, "6M": 180*86400000, "1Y": 365*86400000, "5Y": 5*365*86400000, "MAX": null };
-    const ms = rangeMsMap[raftaRange] ?? null;
-    const cutoff = ms ? Date.now() - ms : null;
-    let nextNews: Array<{ title: string; link: string; publisher: string; publishedAt: number | null; preview: string }> = [];
-    let nextFinancials: Array<{ period: string; endDate: number | null; totalRevenue: number | null; grossProfit: number | null; netIncome: number | null; operatingIncome: number | null }> = [];
-    let gotNews = false;
-    let gotFinancials = false;
-    try {
-      const [newsRes, finRes] = await Promise.all([
-        fetch(`/api/news?symbol=${encodeURIComponent(chartSymbol)}&range=${encodeURIComponent(raftaRange)}&name=${encodeURIComponent(stockBySymbol(chartSymbol)?.name || "")}`),
-        fetch(`/api/financials?symbol=${encodeURIComponent(chartSymbol)}`),
-      ]);
-
-      // Financials
-      const finData = (await finRes.json().catch(() => null)) as { items?: Array<{ period: string; endDate: number | null; totalRevenue: number | null; grossProfit: number | null; netIncome: number | null; operatingIncome: number | null }>; error?: string } | null;
-      if (finRes.ok) {
-        nextFinancials = (finData?.items ?? []).filter((f) => !cutoff || !f.endDate || f.endDate >= cutoff);
-        setChartFinancials(nextFinancials);
-        gotFinancials = true;
-      } else {
-        pushError("Failed to fetch financials", finData?.error || `HTTP ${finRes.status}`);
-      }
-
-      // News
-      const newsData = (await newsRes.json().catch(() => null)) as { items?: Array<{ title: string; link: string; publisher: string; publishedAt: number | null }>; error?: string } | null;
-      if (newsRes.ok) {
-        nextNews = (newsData?.items ?? []).map((n) => ({ ...n, preview: "" }));
-        setChartNews(nextNews);
-        gotNews = true;
-        if (nextNews.length === 0) pushError("No news found", `Yahoo returned no news for ${chartSymbol} in the selected range.`);
-      } else {
-        pushError("Failed to fetch news", newsData?.error || `HTTP ${newsRes.status}`);
-      }
-
-      if (gotNews || gotFinancials) {
-        try {
-          const raw = getSyncedValue(RAFTA_CACHE_KEY);
-          const cache = raw ? (JSON.parse(raw) as Record<string, { news: typeof nextNews; financials: typeof nextFinancials }>) : {};
-          cache[`${chartSymbol}::${raftaRange}`] = {
-            news: gotNews ? nextNews : (cache[`${chartSymbol}::${raftaRange}`]?.news ?? []),
-            financials: gotFinancials ? nextFinancials : (cache[`${chartSymbol}::${raftaRange}`]?.financials ?? []),
-          };
-          setSyncedValue(RAFTA_CACHE_KEY, JSON.stringify(cache));
-        } catch {
-          // ignore cache errors
-        }
-      }
-    } catch (err) {
-      console.error(err);
-      pushError("RAFTA failed", err instanceof Error ? err.message : String(err));
-    } finally {
-      setRaftaLoading(false);
-    }
-  }, [chartSymbol, raftaLoading, raftaRange, pushError]);
 
   const terminalStock = stockBySymbol(terminalSymbol) ?? {
     symbol: terminalSymbol,
@@ -452,59 +328,9 @@ export default function Home() {
     { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={21} /> },
-    { id: "chart", label: "Chart", icon: <HugeIcon icon={ChartLineData01Icon} size={21} /> },
     { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={21} /> },
     { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
   ];
-
-  const raftaControl = (
-    <div className="inline-flex overflow-hidden rounded-md border border-zinc-300 bg-white shadow-sm">
-      <Button
-        variant="ghost"
-        className="h-7 rounded-none border-0 bg-white px-2.5 text-xs text-black hover:bg-zinc-100 hover:text-black disabled:opacity-100"
-        onClick={() => void runRafta()}
-        disabled={raftaLoading}
-      >
-        {raftaLoading && <Loader2Icon className="size-4 animate-spin" />}
-        RAFTA
-      </Button>
-      <div className="w-px bg-zinc-300" />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            className="h-7 rounded-none border-0 bg-white px-1.5 text-black hover:bg-zinc-100 hover:text-black disabled:opacity-100"
-            aria-label="RAFTA range options"
-            disabled={raftaLoading}
-          >
-            <ChevronDownIcon className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
-          <DropdownMenuGroup>
-            {([
-              ["1 D", "1D"],
-              ["1 week", "1W"],
-              ["1 month", "1M"],
-              ["2 month", "2M"],
-              ["3 month", "3M"],
-              ["4 month", "4M"],
-              ["5 month", "5M"],
-              ["6 month", "6M"],
-              ["1 year", "1Y"],
-              ["5 year", "5Y"],
-              ["Lifetime", "MAX"],
-            ] as [string, TF][]).map(([label, value]) => (
-              <DropdownMenuItem key={value} onClick={() => setRaftaRange(value)}>
-                {label}
-                {raftaRange === value ? <span className="ml-auto text-xs text-muted-foreground">✓</span> : null}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
 
   // Industry → HugeIcon, shown in the News industry dropdown.
   const INDUSTRY_ICONS: Record<string, typeof LaptopIcon> = {
@@ -570,14 +396,6 @@ export default function Home() {
     </div>
   );
 
-  const chartHolding = useMemo(
-    () => account.holdings[chartSymbol.toUpperCase()] ?? null,
-    [account.holdings, chartSymbol],
-  );
-  const chartTrades = useMemo(
-    () => account.trades.filter((t) => t.symbol === chartSymbol.toUpperCase()),
-    [account.trades, chartSymbol],
-  );
 
   const currentView = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
 
@@ -618,7 +436,6 @@ export default function Home() {
             </button>
           )}
           {view === "canvas" && <StockSearch onAdd={addStock} />}
-          {view === "chart" && raftaControl}
           {view === "news" && newsControl}
           <button
             type="button"
@@ -699,7 +516,6 @@ export default function Home() {
             </button>
           )}
           {view === "canvas" && <StockSearch onAdd={addStock} />}
-          {view === "chart" && raftaControl}
           {view === "news" && newsControl}
           <button
             type="button"
@@ -724,15 +540,13 @@ export default function Home() {
         ) : view === "positions" ? (
           <PositionsView onNavigate={(v) => setView(v)} />
         ) : view === "canvas" ? (
-          <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenChart={openChart} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
-        ) : view === "chart" ? (
-          <TerminalChart symbol={chartSymbol} stock={chartStock} tf={chartTf} onTfChange={setChartTf} newsDots={chartNews} financeDots={chartFinancials} onAttachNews={(item) => setAiAttachment(item)} holding={chartHolding} trades={chartTrades} onTrade={refreshPrices} />
+          <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
         ) : view === "markets" ? (
           <MarketsView
             symbols={placed.map((c) => c.stock.symbol)}
             onSelectSymbol={(s) => {
-              setChartSymbol(s);
-              setView("chart");
+              setTerminalSymbol(s);
+              setView("terminal");
             }}
           />
         ) : view === "news" ? (
@@ -845,7 +659,6 @@ export default function Home() {
             stock={terminalStock}
             placedSymbols={placed.map((c) => c.stock.symbol)}
             onSelect={(s) => setTerminalSymbol(s.symbol)}
-            onOpenChart={openChart}
           />
         )}
       </div>
@@ -862,10 +675,9 @@ export default function Home() {
           setNewsIndustry(null);
           setView("news");
         }}
-        onOpenChart={openChart}
       />
       <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} onAction={handleCommandAction} />
-      <PaperTradingPanel open={paperOpen} onClose={() => setPaperOpen(false)} defaultSymbol={chartSymbol} />
+      <PaperTradingPanel open={paperOpen} onClose={() => setPaperOpen(false)} defaultSymbol={terminalSymbol} />
       <AiSidebar open={aiOpen} onOpenChange={setAiOpen} hideTrigger attachment={aiAttachment} onClearAttachment={() => setAiAttachment(null)} />
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
         <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">

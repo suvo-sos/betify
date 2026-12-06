@@ -64,10 +64,10 @@ export default function Home() {
     saveAddedCoins(addedCoins);
   }, [addedCoins]);
   // Entry gate: if this device hasn't entered via /login yet, send
-  // them there. /login sets tiger-trade-entered and sends them back.
+  // them there. /login sets betify-entered and sends them back.
   useEffect(() => {
     try {
-      if (localStorage.getItem("tiger-trade-entered") !== "1") {
+      if (localStorage.getItem("betify-entered") !== "1") {
         router.replace("/login");
       }
     } catch {
@@ -694,8 +694,8 @@ export default function Home() {
         <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
           <SheetHeader className="shrink-0 border-b px-4 py-3.5">
             <SheetTitle className={cn(spaceGrotesk.className, "flex items-center gap-2 text-[1.3rem] font-bold tracking-tight")}>
-              <img src="/tiger-trade-mark-blue.svg" alt="" className="h-6 w-6" />
-              Tiger Trade
+              <img src="/betify-mark-blue.svg" alt="" className="h-6 w-6" />
+              Betify
             </SheetTitle>
           </SheetHeader>
           <ScrollArea className="min-h-0 flex-1">

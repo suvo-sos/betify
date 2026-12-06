@@ -1,5 +1,5 @@
 /**
- * pm-AMM (PREDICT) devnet client for Tiger Trade.
+ * pm-AMM (PREDICT) devnet client for Betify.
  *
  * DEVNET ONLY. The program ID is the same on mainnet, but this module
  * always points at the devnet mock-USDC mint and the devnet RPC — never

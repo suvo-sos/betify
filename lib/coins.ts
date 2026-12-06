@@ -106,7 +106,7 @@ export type AddedCoin = {
   yahooSymbol: string;
 };
 
-const ADDED_COINS_KEY = "tiger-trade-added-coins";
+const ADDED_COINS_KEY = "betify-added-coins";
 
 export function loadAddedCoins(): AddedCoin[] {
   if (typeof window === "undefined") return [];

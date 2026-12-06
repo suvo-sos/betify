@@ -11,7 +11,7 @@ import {
 import { clusterApiUrl } from "@solana/web3.js";
 
 /**
- * Solana wallet setup for Tiger Trade. Phantom and Solflare on mainnet,
+ * Solana wallet setup for Betify. Phantom and Solflare on mainnet,
  * plus WalletConnect (mobile wallets — Phantom/Solflare app, etc.) when
  * a WalletConnect Cloud project ID is set via
  * NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID. The /login page shows them in a
@@ -19,7 +19,7 @@ import { clusterApiUrl } from "@solana/web3.js";
  * detects which ones are installed in the browser and shows that in
  * the window.
  */
-export function TigerWalletProvider({ children }: { children: React.ReactNode }) {
+export function BetifyWalletProvider({ children }: { children: React.ReactNode }) {
   const endpoint = useMemo(() => clusterApiUrl("mainnet-beta"), []);
   const wallets = useMemo(() => {
     const list: Adapter[] = [
@@ -34,11 +34,11 @@ export function TigerWalletProvider({ children }: { children: React.ReactNode })
           options: {
             projectId,
             metadata: {
-              name: "Tiger Trade",
-              description: "Tiger Trade — Bet on what you believe",
-              url: "https://tiger-trade.suvo-pad.workers.dev",
+              name: "Betify",
+              description: "Betify — Bet on what you believe",
+              url: "https://betify.suvo-pad.workers.dev",
               icons: [
-                "https://tiger-trade.suvo-pad.workers.dev/icons/icon-192.png",
+                "https://betify.suvo-pad.workers.dev/icons/icon-192.png",
               ],
             },
           },

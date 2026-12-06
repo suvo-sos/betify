@@ -1,8 +1,8 @@
-# Tiger Trade 🐯
+# Betify
 
-**A Bloomberg-style trading terminal for Solana perps and prediction markets.**
+**Solana prediction markets. Bet on what you believe.**
 
-Type a belief. Get a trade. Tiger Trade turns plain-English convictions —
+Type a belief. Get a trade. Betify turns plain-English convictions —
 "SOL is going up", "India wins the World Cup" — into real positions on Solana:
 perpetual futures and prediction markets, with paper trading, live charts, and
 an AI agent that finds the market, sizes the trade, and watches it for you.
@@ -14,7 +14,7 @@ Built for the **Solana Perps and Prediction Markets Hackathon** (Dec 2026).
 ## What it is
 
 Most trading apps make you hunt for the right market, read the odds, and
-figure out the size yourself. Tiger Trade flips that around: you say what
+figure out the size yourself. Betify flips that around: you say what
 you believe, the agent does the rest.
 
 - **Perps** — go long or short on SOL, BTC, ETH with leverage. No expiry,
@@ -71,7 +71,7 @@ a position.
 - Next.js 16 (App Router, TypeScript), React 19
 - Tailwind CSS 4, shadcn/ui, HugeIcons
 - Cloudflare Workers (OpenNext adapter) — live at
-  https://stock.suvo-uio.workers.dev (migrating to the Tiger Trade worker)
+  https://betify.suvo-pad.workers.dev
 - D1 database for paper trading, alerts, layouts and app state (syncs
   across devices); Cloudflare KV for response caching
 - AI via OpenRouter + Kilo Gateway (free tier)

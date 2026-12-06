@@ -15,8 +15,8 @@ import {
   openPerpPosition,
   perpLiqPrice,
   perpPnlUsd,
-  useTigerPaper,
-} from "@/lib/tiger-paper";
+  useBetifyPaper,
+} from "@/lib/betify-paper";
 
 const PERP_COINS = [
   { symbol: "SOL", name: "Solana", yahooSymbol: "SOL-USD" },
@@ -52,7 +52,7 @@ function fmtPrice(p: number | null | undefined): string {
  * execution is simulated until SOL is available.
  */
 export function PerpsTrading() {
-  const paper = useTigerPaper();
+  const paper = useBetifyPaper();
   const [prices, setPrices] = useState<Record<string, CoinQuote>>({});
   const [pricesLoading, setPricesLoading] = useState(true);
   const [symbol, setSymbol] = useState<string>("SOL");

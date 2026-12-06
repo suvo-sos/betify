@@ -64,7 +64,7 @@ const DURATIONS: { label: string; secs: number }[] = [
  * funds are play money with no real value.
  */
 export function PredictionMarkets() {
-  const burner = useBurnerWallet({ storageKey: "tiger-trade-burner" });
+  const burner = useBurnerWallet({ storageKey: "betify-burner" });
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
   const [positions, setPositions] = useState<Map<string, MarketPosition>>(new Map());

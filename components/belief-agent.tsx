@@ -42,9 +42,9 @@ import { minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
 import { parseBelief, type BeliefParse } from "@/lib/belief-agent";
 import {
   placePaperPredictionTrade,
-  useTigerPaper,
+  useBetifyPaper,
   type PaperPredictionTrade,
-} from "@/lib/tiger-paper";
+} from "@/lib/betify-paper";
 import { cn } from "@/lib/utils";
 
 type Phase = "idle" | "thinking" | "matched" | "no-match" | "done";
@@ -65,8 +65,8 @@ export function BeliefAgent({
 }: {
   onNavigate?: (view: "predictions" | "positions" | "perps") => void;
 }) {
-  const burner = useBurnerWallet({ storageKey: "tiger-trade-burner" });
-  const paper = useTigerPaper();
+  const burner = useBurnerWallet({ storageKey: "betify-burner" });
+  const paper = useBetifyPaper();
   const [belief, setBelief] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [thinkingLine, setThinkingLine] = useState("");

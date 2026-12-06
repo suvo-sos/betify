@@ -2,10 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Tiger Trade — Solana perps & prediction markets terminal",
-    short_name: "Tiger Trade",
-    description:
-      "A Bloomberg-terminal-like stock workspace: dotted canvas, stocks from 🇺🇸 New York, 🇭🇰 Hong Kong, 🇨🇳 China and 🇮🇳 India, and a full-size chart.",
+    name: "Betify — Solana prediction markets. Bet on what you believe.",
+    short_name: "Betify",
+    description: "Betify — Solana prediction markets. Bet on what you believe.",
     start_url: "/",
     scope: "/",
     display: "standalone",

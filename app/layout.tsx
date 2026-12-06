@@ -5,7 +5,7 @@ import { RegisterSw } from "@/components/register-sw";
 import { ErrorToastProvider } from "@/components/error-toasts";
 import { ErrorReporter } from "@/components/error-reporter";
 import { HapticsListener } from "@/components/haptics-listener";
-import { TigerWalletProvider } from "@/components/wallet-provider";
+import { BetifyWalletProvider } from "@/components/wallet-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -19,9 +19,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Tiger Trade — Solana perps & prediction markets terminal",
-  description: "Tiger Trade — Solana perps & prediction markets terminal. Bet on what you believe.",
-  appleWebApp: { capable: true, statusBarStyle: "black", title: "Tiger Trade" },
+  title: "Betify — Solana prediction markets. Bet on what you believe.",
+  description: "Betify — Solana prediction markets. Bet on what you believe.",
+  appleWebApp: { capable: true, statusBarStyle: "black", title: "Betify" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
   manifest: "/manifest.webmanifest",
 };
@@ -44,7 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
-        <ThemeProvider><ErrorToastProvider><ErrorReporter><TigerWalletProvider>{children}</TigerWalletProvider></ErrorReporter></ErrorToastProvider></ThemeProvider>
+        <ThemeProvider><ErrorToastProvider><ErrorReporter><BetifyWalletProvider>{children}</BetifyWalletProvider></ErrorReporter></ErrorToastProvider></ThemeProvider>
         <RegisterSw />
         <HapticsListener />
       </body>

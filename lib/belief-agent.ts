@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Belief → trade parsing for Tiger Trade.
+ * Belief → trade parsing for Betify.
  *
  * The LLM (Kilo Gateway free model `kilo-auto/free`, anonymous — no key
  * needed) reads the belief and picks the matching live market + side.

@@ -27,9 +27,9 @@ import {
   claimPaperPredictionTrade,
   perpLiqPrice,
   perpPnlUsd,
-  useTigerPaper,
+  useBetifyPaper,
   type PaperPredictionTrade,
-} from "@/lib/tiger-paper";
+} from "@/lib/betify-paper";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 20_000;
@@ -74,8 +74,8 @@ export function PositionsView({
 }: {
   onNavigate?: (view: "predictions" | "perps" | "belief") => void;
 }) {
-  const paper = useTigerPaper();
-  const burner = useBurnerWallet({ storageKey: "tiger-trade-burner" });
+  const paper = useBetifyPaper();
+  const burner = useBurnerWallet({ storageKey: "betify-burner" });
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
   const [onChain, setOnChain] = useState<Map<string, MarketPosition>>(new Map());

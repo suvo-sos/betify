@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Tiger Trade paper ledger — the FALLBACK while devnet SOL is
+ * Betify paper ledger — the FALLBACK while devnet SOL is
  * unavailable (faucet capped), so the demo still works. On-chain is
  * the default: Belief and Predictions place real devnet swaps when
  * the test wallet has SOL for fees. Two paper books, both per-device
@@ -21,7 +21,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-const CHANGED_EVENT = "tiger-paper-changed";
+const CHANGED_EVENT = "betify-paper-changed";
 
 export const PAPER_USDC_START = 1000;
 export const PERP_USD_START = 10000;
@@ -61,10 +61,10 @@ export interface PerpPosition {
   closeReason?: string;
 }
 
-const PREDICTIONS_KEY = "tiger-trade-paper-predictions";
-const PAPER_USDC_KEY = "tiger-trade-paper-usdc";
-const PERP_POSITIONS_KEY = "tiger-trade-perp-positions";
-const PERP_BALANCE_KEY = "tiger-trade-perp-balance";
+const PREDICTIONS_KEY = "betify-paper-predictions";
+const PAPER_USDC_KEY = "betify-paper-usdc";
+const PERP_POSITIONS_KEY = "betify-perp-positions";
+const PERP_BALANCE_KEY = "betify-perp-balance";
 
 function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -250,7 +250,7 @@ export function isLiquidated(pos: PerpPosition, mark: number): boolean {
 
 // ---- hook ------------------------------------------------------------
 
-export interface TigerPaperState {
+export interface BetifyPaperState {
   predTrades: PaperPredictionTrade[];
   paperUsdc: number;
   perpPositions: PerpPosition[];
@@ -258,7 +258,7 @@ export interface TigerPaperState {
   refresh: () => void;
 }
 
-export function useTigerPaper(): TigerPaperState {
+export function useBetifyPaper(): BetifyPaperState {
   const [predTrades, setPredTrades] = useState<PaperPredictionTrade[]>([]);
   const [paperUsdc, setPaperUsdc] = useState<number>(PAPER_USDC_START);
   const [perpPositions, setPerpPositions] = useState<PerpPosition[]>([]);

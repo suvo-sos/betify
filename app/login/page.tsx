@@ -8,9 +8,9 @@ import { WalletPicker } from "@/components/wallet-picker";
 import { HeroField, useReducedMotion } from "@/components/hero-field";
 
 /**
- * /login — Tiger Trade hero screen. Ported from the Onward Summit
+ * /login — Betify hero screen. Ported from the Onward Summit
  * template's Hero: an interactive arrow glyph field (HeroField) over a
- * deep-blue → Tiger Trade blue → lighter-blue gradient, with a huge
+ * deep-blue → Betify blue → lighter-blue gradient, with a huge
  * letter-by-letter rise-in title. Logo stays small in the top-left
  * corner. Connecting a wallet stores the login in D1 and enters the
  * app; Skip enters without a wallet (paper trading). Remembered per
@@ -29,7 +29,7 @@ export default function Login() {
 
   const enter = useCallback(() => {
     try {
-      localStorage.setItem("tiger-trade-entered", "1");
+      localStorage.setItem("betify-entered", "1");
     } catch {
       // ignore
     }
@@ -39,7 +39,7 @@ export default function Login() {
   // Already entered on this device → go straight to the Home Page.
   useEffect(() => {
     try {
-      if (localStorage.getItem("tiger-trade-entered") === "1") {
+      if (localStorage.getItem("betify-entered") === "1") {
         router.replace("/home");
       }
     } catch {
@@ -89,12 +89,12 @@ export default function Login() {
 
       <div className="relative flex w-full items-center gap-2 px-6 pt-6">
         <img
-          src="/tiger-trade-mark-white.svg"
+          src="/betify-mark-white.svg"
           alt=""
           className="h-6 w-6"
         />
         <span className="text-base font-extrabold tracking-tight text-white">
-          Tiger Trade
+          Betify
         </span>
       </div>
 

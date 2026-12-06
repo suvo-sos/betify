@@ -70,7 +70,7 @@ export default function Login() {
   return (
     <div className="tt-hero fixed inset-0 z-40">
       <style>{`
-        .tt-hero{position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;cursor:crosshair}
+        .tt-hero{display:flex;flex-direction:column;overflow:hidden;isolation:isolate;cursor:crosshair}
         .tt-hero-bg{position:absolute;inset:0;z-index:-2;background:radial-gradient(ellipse 34% 30% at 50% 47%,rgba(90,168,255,.55) 0%,transparent 100%),linear-gradient(180deg,#0A2A6B 0%,#123F8F 16%,#2391FF 40%,#3D9BFF 60%,#5AA8FF 100%)}
         .tt-hero-field{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
         .tt-hero-canvas{display:block;max-width:none;position:absolute;left:0;top:0}

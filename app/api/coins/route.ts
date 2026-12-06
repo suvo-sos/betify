@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { COINS, type CoinQuote } from "@/lib/coins";
+import { getChartSeries } from "@/lib/yahoo-server";
 
 /**
  * GET /api/coins — live USD prices + 24h change for the Home Page coin
- * list. Uses Binance's free 24hr ticker endpoint (no key). Cached
- * in-memory for 30s so the list refreshes without hammering the API.
- * (CoinGecko was tried first but blocks Cloudflare Worker IPs.)
+ * list. Uses Yahoo's chart API via the app's own yahoo-server (the one
+ * price source that works from the Cloudflare Worker — CoinGecko blocks
+ * Worker IPs, Binance is geo-blocked). One 5d/1d chart per coin: the
+ * last close is the price, prevClose is yesterday's close for the 24h
+ * change. Cached in-memory for 30s.
  */
 let cache: { at: number; quotes: CoinQuote[] } | null = null;
 
@@ -14,30 +17,44 @@ export async function GET() {
     return NextResponse.json({ quotes: cache.quotes, cached: true });
   }
   try {
-    const symbols = JSON.stringify(COINS.map((c) => c.binanceSymbol));
-    const res = await fetch(
-      `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(symbols)}`,
-      { headers: { Accept: "application/json" }, next: { revalidate: 30 } }
+    const quotes: CoinQuote[] = await Promise.all(
+      COINS.map(async (c) => {
+        try {
+          const series = await getChartSeries(c.yahooSymbol, "5d", "1d");
+          if (!series || series.candles.length === 0) {
+            return {
+              symbol: c.symbol,
+              name: c.name,
+              iconUrl: c.iconUrl,
+              price: null,
+              change24h: null,
+            };
+          }
+          const last = series.candles[series.candles.length - 1];
+          const price = last.c;
+          const prev = series.prevClose;
+          const change24h =
+            prev !== null && prev !== 0
+              ? ((price - prev) / prev) * 100
+              : null;
+          return {
+            symbol: c.symbol,
+            name: c.name,
+            iconUrl: c.iconUrl,
+            price,
+            change24h,
+          };
+        } catch {
+          return {
+            symbol: c.symbol,
+            name: c.name,
+            iconUrl: c.iconUrl,
+            price: null,
+            change24h: null,
+          };
+        }
+      })
     );
-    if (!res.ok) throw new Error(`Binance ${res.status}`);
-    const data = (await res.json()) as Array<{
-      symbol?: string;
-      lastPrice?: string;
-      priceChangePercent?: string;
-    }>;
-    const bySymbol = new Map(data.map((d) => [d.symbol, d]));
-    const quotes: CoinQuote[] = COINS.map((c) => {
-      const d = bySymbol.get(c.binanceSymbol);
-      const price = d?.lastPrice ? Number(d.lastPrice) : NaN;
-      const change = d?.priceChangePercent ? Number(d.priceChangePercent) : NaN;
-      return {
-        symbol: c.symbol,
-        name: c.name,
-        iconUrl: c.iconUrl,
-        price: Number.isFinite(price) ? price : null,
-        change24h: Number.isFinite(change) ? change : null,
-      };
-    });
     cache = { at: Date.now(), quotes };
     return NextResponse.json({ quotes, cached: false });
   } catch (err) {

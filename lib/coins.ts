@@ -79,27 +79,16 @@ export const COINS: CoinDef[] = [
       "https://coin-images.coingecko.com/coins/images/17547/small/Orca_Logo.png?1696517083",
   },
   {
-    symbol: "DRIFT",
-    name: "Drift",
-    yahooSymbol: "DRIFT-USD",
-    iconUrl:
-      "https://coin-images.coingecko.com/coins/images/37509/small/DRIFT.png",
-  },
-  {
     symbol: "RENDER",
     name: "Render",
     yahooSymbol: "RENDER-USD",
     iconUrl:
       "https://coin-images.coingecko.com/coins/images/11636/small/rndr.png?1696511529",
   },
-  {
-    symbol: "POPCAT",
-    name: "Popcat",
-    yahooSymbol: "POPCAT-USD",
-    iconUrl:
-      "https://coin-images.coingecko.com/coins/images/33760/small/image.jpg?1702964227",
-  },
 ];
+// NOTE: DRIFT and POPCAT were dropped — Yahoo has no DRIFT-USD or
+// POPCAT-USD pair, so their prices came back blank. Re-add them only
+// when a price source that lists them is wired in.
 
 export type CoinQuote = {
   symbol: string;

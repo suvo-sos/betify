@@ -36,6 +36,9 @@ import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useTouchLayout } from "@/lib/use-touch-layout";
 import { useRouter } from "next/navigation";
+import { Space_Grotesk } from "next/font/google";
+
+const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
 type View = "home" | "canvas" | "chart" | "terminal" | "markets" | "news";
 
@@ -654,10 +657,16 @@ export default function Home() {
           </button>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
-            {currentView.icon}
-            <span className="truncate">{currentView.label}</span>
-          </span>
+          {view === "home" ? (
+            <span className={cn(spaceGrotesk.className, "shrink-0 text-base font-bold tracking-tight text-[#F97316]")}>
+              Tiger Trade
+            </span>
+          ) : (
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
+              {currentView.icon}
+              <span className="truncate">{currentView.label}</span>
+            </span>
+          )}
           <div className="min-w-0 flex-1" />
           {view === "canvas" && (
             <button

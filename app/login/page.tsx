@@ -66,6 +66,12 @@ export default function Login() {
           src="/tiger-trade-logo-blue.svg"
           alt="Tiger Trade"
           className="h-24 w-24 rounded-3xl shadow-lg"
+          onError={(e) => {
+            const t = e.currentTarget;
+            if (!t.src.endsWith("tiger-trade-logo-placeholder.svg")) {
+              t.src = "/tiger-trade-logo-placeholder.svg";
+            }
+          }}
         />
         <div className="mt-6 text-5xl font-extrabold tracking-tight text-white">
           Tiger Trade

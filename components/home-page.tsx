@@ -488,8 +488,11 @@ export default function Home() {
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
           {view === "home" ? (
-            <span className={cn(spaceGrotesk.className, "shrink-0 text-base font-bold tracking-tight text-[#F97316]")}>
-              Tiger Trade
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <img src="/tiger-trade-mark-blue.svg" alt="" className="h-5 w-5" />
+              <span className={cn(spaceGrotesk.className, "text-base font-bold tracking-tight text-[#2391FF]")}>
+                Tiger Trade
+              </span>
             </span>
           ) : (
             <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
@@ -682,7 +685,8 @@ export default function Home() {
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
         <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
           <SheetHeader className="shrink-0 border-b px-4 py-3.5">
-            <SheetTitle className={cn(spaceGrotesk.className, "text-[1.3rem] font-bold tracking-tight")}>
+            <SheetTitle className={cn(spaceGrotesk.className, "flex items-center gap-2 text-[1.3rem] font-bold tracking-tight")}>
+              <img src="/tiger-trade-mark-blue.svg" alt="" className="h-6 w-6" />
               Tiger Trade
             </SheetTitle>
           </SheetHeader>

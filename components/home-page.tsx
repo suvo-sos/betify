@@ -20,6 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { StockSearch } from "@/components/stock-search";
+import { CoinSearch } from "@/components/coin-search";
 import { CoinsHome } from "@/components/coins-home";
 import { PredictionMarkets } from "@/components/prediction-markets";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
@@ -32,7 +33,7 @@ import { PriceAlertsEngine } from "@/components/price-alerts-engine";
 import { HugeIcon } from "@/components/huge-icon";
 import { InstallAppButton } from "@/components/install-app-button";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
-import { displaySymbol, loadAddedCoins, saveAddedCoins, type AddedCoin } from "@/lib/coins";
+import { loadAddedCoins, saveAddedCoins, type AddedCoin } from "@/lib/coins";
 import { useSavedStocks } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
@@ -326,18 +327,13 @@ export default function Home() {
   }, [isTouchLayout]);
 
   // Add a coin to the Home list from the header search bar (deduped).
-  const addCoin = useCallback((stock: Stock) => {
-    const coin: AddedCoin = {
-      symbol: displaySymbol(stock.symbol),
-      name: stock.name,
-      yahooSymbol: stock.symbol,
-    };
+  const addCoin = useCallback((coin: AddedCoin) => {
     setAddedCoins((prev) =>
       prev.some((c) => c.yahooSymbol === coin.yahooSymbol) ? prev : [...prev, coin],
     );
   }, []);
 
-  // Home header search bar (pill trigger for the StockSearch dialog).
+  // Home header search bar (pill trigger for the CoinSearch dialog).
   const homeSearchBar = (widthClass: string) => (
     <span
       className={cn(
@@ -640,7 +636,7 @@ export default function Home() {
         </div>
         <div className="hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
           {view === "home" && (
-            <StockSearch onAdd={addCoin} trigger={homeSearchBar("w-56")} />
+            <CoinSearch onAdd={addCoin} trigger={homeSearchBar("w-56")} />
           )}
           {view === "canvas" && (
             <button
@@ -706,7 +702,7 @@ export default function Home() {
           )}
           {view === "home" ? (
             <div className="min-w-0 flex-1">
-              <StockSearch onAdd={addCoin} trigger={homeSearchBar("w-full")} />
+              <CoinSearch onAdd={addCoin} trigger={homeSearchBar("w-full")} />
             </div>
           ) : (
             <div className="min-w-0 flex-1" />

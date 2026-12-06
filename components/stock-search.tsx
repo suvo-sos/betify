@@ -208,7 +208,6 @@ export function StockSearch({
                   <span className="block truncate text-sm font-medium">{s.name}</span>
                   <span className="block text-xs text-muted-foreground">{s.symbol}</span>
                 </span>
-                <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{s.exchange}</span>
                 <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground">
                   <HugeIcon icon={PlusSignIcon} size={14} />
                 </span>

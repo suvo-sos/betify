@@ -203,7 +203,7 @@ export function CommandBar({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{selected.name}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {selected.symbol} · {selected.exchange}
+                  {selected.symbol}
                 </span>
               </span>
               <button
@@ -263,9 +263,6 @@ export function CommandBar({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{s.name}</span>
                       <span className="block text-xs text-muted-foreground">{s.symbol}</span>
-                    </span>
-                    <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                      {s.exchange}
                     </span>
                   </button>
                 </li>

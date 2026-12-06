@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { WalletPicker } from "@/components/wallet-picker";
 
 /**
- * /login — Tiger Trade welcome screen. Clean bright-blue (#2391FF) page,
- * new ✲ logo on top, Connect Wallet at the bottom and Skip below it.
+ * /login — Tiger Trade welcome screen. Clean bright-blue (#2391FF) page.
+ * Top-left: white mark + "Tiger Trade". Centre: big title
+ * "Bet on what you believe". Bottom: Connect Wallet + Skip.
  * Connecting a wallet stores the login in D1 and enters the app; Skip
  * enters without a wallet (paper trading). Remembered per device so it
  * only shows once.
@@ -61,23 +62,25 @@ export default function Login() {
       className="fixed inset-0 z-40 flex flex-col items-center justify-between px-6 py-14"
       style={{ background: "#2391FF" }}
     >
-      <div className="flex flex-col items-center pt-10 text-center">
+      <div className="flex w-full items-center gap-2 pt-2">
         <img
-          src="/tiger-trade-logo-blue.svg"
-          alt="Tiger Trade"
-          className="h-24 w-24 rounded-3xl shadow-lg"
-          onError={(e) => {
-            const t = e.currentTarget;
-            if (!t.src.endsWith("tiger-trade-logo-placeholder.svg")) {
-              t.src = "/tiger-trade-logo-placeholder.svg";
-            }
-          }}
+          src="/tiger-trade-mark-white.svg"
+          alt=""
+          className="h-7 w-7"
         />
-        <div className="mt-6 text-5xl font-extrabold tracking-tight text-white">
+        <span className="text-lg font-extrabold tracking-tight text-white">
           Tiger Trade
+        </span>
+      </div>
+
+      <div className="flex flex-col items-center px-2 text-center">
+        <div className="text-5xl font-extrabold leading-tight tracking-tight text-white">
+          Bet on what
+          <br />
+          you believe
         </div>
-        <div className="mt-3 text-base font-medium text-white/85">
-          Bet on what you believe
+        <div className="mt-4 max-w-xs text-base font-medium text-white/85">
+          Type a belief. Get a trade. Prediction markets on Solana.
         </div>
       </div>
 

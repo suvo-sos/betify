@@ -151,7 +151,7 @@ export default function Login() {
             type="button"
             size="lg"
             onClick={enter}
-            className="h-14 flex-1 rounded-md bg-[#ACEF3E] text-base font-bold text-[#0c0e13] shadow-lg"
+            className="h-14 w-auto shrink-0 rounded-full bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-lg"
           >
             Skip
           </Button>

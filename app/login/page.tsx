@@ -96,7 +96,7 @@ export default function Login() {
             alt=""
             className="h-6 w-6"
           />
-          <span className="text-base font-extrabold tracking-tight text-white">
+          <span className="text-lg font-extrabold leading-6 tracking-tight text-white">
             Betify
           </span>
         </div>

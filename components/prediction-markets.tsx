@@ -44,6 +44,7 @@ import {
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
 import { gatekeepMarket } from "@/lib/gatekeeper";
+import { resolveMarketWithAI, type ResolverResult } from "@/lib/resolver";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 20_000; // public devnet RPC rate-limits: poll >= 15s
@@ -102,6 +103,14 @@ export function PredictionMarkets() {
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSig, setActionSig] = useState<string | null>(null);
+
+  // AI Resolve: the Resolver checks CNN / NYT / Reuters via Firecrawl,
+  // then Kilo declares YES, NO or CANCEL. Keyed by market PDA; the
+  // result stays visible until the next AI resolve.
+  const [aiResolving, setAiResolving] = useState<string | null>(null);
+  const [aiResult, setAiResult] = useState<
+    (ResolverResult & { pda: string }) | null
+  >(null);
 
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
@@ -330,6 +339,29 @@ export function PredictionMarkets() {
     }
   }
 
+  /**
+   * AI Resolve: the Resolver (Firecrawl search across CNN / NYT /
+   * Reuters, then Kilo) declares the winner. YES/NO goes through the
+   * existing on-chain resolveMarket path; CANCEL makes no on-chain call
+   * — pm-AMM has no on-chain cancel, so a cancellation is a refund
+   * everyone settles off-chain.
+   */
+  async function aiResolve(market: LiveMarket) {
+    const pda = market.pda.toBase58();
+    setAiResolving(pda);
+    setAiResult(null);
+    setActionError(null);
+    try {
+      const result = await resolveMarketWithAI(market.name);
+      setAiResult({ ...result, pda });
+      if (result.verdict === "yes" || result.verdict === "no") {
+        await resolve(market, result.verdict);
+      }
+    } finally {
+      setAiResolving(null);
+    }
+  }
+
   // Positions joined with their market (live + resolved).
   const positionRows = useMemo(() => {
     const byPda = new Map<string, LiveMarket>();
@@ -530,6 +562,7 @@ export function PredictionMarkets() {
         ) : (
           <div className="flex flex-col gap-2">
             {positionRows.map(({ market, pos }) => {
+              const pda = market.pda.toBase58();
               const winner = market.state.winner;
               const won =
                 market.account.resolved &&
@@ -572,23 +605,91 @@ export function PredictionMarkets() {
                         Claim winnings
                       </Button>
                     ) : expiredUnresolved && isAuthority ? (
-                      <div className="flex gap-2">
-                        <span className="flex-1 self-center text-xs text-muted-foreground">
-                          Ended — you created this market. Resolve it:
-                        </span>
-                        {(["yes", "no"] as const).map((side) => (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex gap-2">
+                          <span className="flex-1 self-center text-xs text-muted-foreground">
+                            Ended — you created this market. Resolve it:
+                          </span>
+                          {(["yes", "no"] as const).map((side) => (
+                            <Button
+                              key={side}
+                              type="button"
+                              variant={side === "yes" ? "default" : "outline"}
+                              size="sm"
+                              className="h-9"
+                              disabled={actionBusy === `resolve:${pda}:${side}`}
+                              onClick={() => void resolve(market, side)}
+                            >
+                              {side === "yes" ? "YES won" : "NO won"}
+                            </Button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
                           <Button
-                            key={side}
                             type="button"
-                            variant={side === "yes" ? "default" : "outline"}
+                            variant="secondary"
                             size="sm"
                             className="h-9"
-                            disabled={actionBusy === `resolve:${market.pda.toBase58()}:${side}`}
-                            onClick={() => void resolve(market, side)}
+                            disabled={
+                              aiResolving === pda ||
+                              (actionBusy?.startsWith(`resolve:${pda}`) ?? false)
+                            }
+                            onClick={() => void aiResolve(market)}
                           >
-                            {side === "yes" ? "YES won" : "NO won"}
+                            {aiResolving === pda ? (
+                              <Loader2Icon className="size-4 animate-spin" />
+                            ) : null}
+                            AI Resolve
                           </Button>
-                        ))}
+                          <span className="text-xs text-muted-foreground">
+                            AI checks CNN, NYT &amp; Reuters, then declares
+                            the winner.
+                          </span>
+                        </div>
+                        {aiResolving === pda ? (
+                          <p className="text-xs text-muted-foreground">
+                            Resolver is checking sources…
+                          </p>
+                        ) : null}
+                        {aiResult && aiResult.pda === pda ? (
+                          <div className="rounded-md border px-3 py-2 text-xs">
+                            {aiResult.verdict === "cancel" ? (
+                              <p className="font-semibold text-amber-600">
+                                Cancelled — no clear winner.
+                              </p>
+                            ) : (
+                              <p className="font-semibold">
+                                Resolver decided:{" "}
+                                {aiResult.verdict === "yes" ? "YES won" : "NO won"}
+                              </p>
+                            )}
+                            <p className="text-muted-foreground">
+                              {aiResult.reason}
+                            </p>
+                            {aiResult.verdict === "cancel" ? (
+                              <p className="text-muted-foreground">
+                                Cancel = refund everyone off-chain. pm-AMM has
+                                no on-chain cancel, so no on-chain call was
+                                made.
+                              </p>
+                            ) : null}
+                            {aiResult.sources.length > 0 ? (
+                              <div className="mt-1 flex flex-col gap-0.5">
+                                {aiResult.sources.slice(0, 5).map((u) => (
+                                  <a
+                                    key={u}
+                                    href={u}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="truncate text-primary underline underline-offset-2"
+                                  >
+                                    {u}
+                                  </a>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
                   </CardContent>

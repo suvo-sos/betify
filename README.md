@@ -103,3 +103,12 @@ GitHub after finishing work.
 - 🚧 Solana perps data + prediction markets — in progress for the hackathon
 - 🚧 Belief-to-trade agent — in progress for the hackathon
 - 🚧 Wallet connect (Phantom / Solflare) for real on-chain trades
+
+## Contributing
+
+Open source under the MIT License. Fork it, open a PR, or file an issue —
+contributions welcome.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

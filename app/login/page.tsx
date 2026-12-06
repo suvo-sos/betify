@@ -63,7 +63,7 @@ export default function Login() {
     >
       <div className="flex flex-col items-center pt-10 text-center">
         <img
-          src="/tiger-trade-logo-blue.webp"
+          src="/tiger-trade-logo-blue.svg"
           alt="Tiger Trade"
           className="h-24 w-24 rounded-3xl shadow-lg"
         />

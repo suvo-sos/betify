@@ -27,7 +27,6 @@ import { PerpsTrading } from "@/components/perps-trading";
 import { PositionsView } from "@/components/positions-view";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
 import { TerminalView } from "@/components/terminal-view";
-import { MarketsView } from "@/components/markets-view";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
 import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
@@ -43,7 +42,7 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "terminal" | "markets" | "news";
+type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "terminal" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 
@@ -561,14 +560,6 @@ export default function Home() {
           <PositionsView onNavigate={(v) => setView(v)} />
         ) : view === "canvas" ? (
           <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
-        ) : view === "markets" ? (
-          <MarketsView
-            symbols={placed.map((c) => c.stock.symbol)}
-            onSelectSymbol={(s) => {
-              setTerminalSymbol(s);
-              setView("terminal");
-            }}
-          />
         ) : view === "news" ? (
           <div className="h-full overflow-y-auto bg-background px-2 py-3 sm:px-4">
             <div className="mx-auto w-full max-w-5xl">

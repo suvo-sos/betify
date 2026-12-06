@@ -2,27 +2,34 @@
 
 import { useMemo } from "react";
 import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
-import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
-import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
+import {
+  CoinbaseWalletAdapter,
+  PhantomWalletAdapter,
+  SolflareWalletAdapter,
+} from "@solana/wallet-adapter-wallets";
 import { clusterApiUrl } from "@solana/web3.js";
 
-import "@solana/wallet-adapter-react-ui/styles.css";
-
 /**
- * Solana wallet setup for Tiger Trade. Phantom + Solflare, mainnet.
- * The login page's Connect Wallet button opens the wallet picker modal.
+ * Solana wallet setup for Tiger Trade. Three wallets — Phantom,
+ * Solflare and Coinbase — on mainnet. The /login page shows them in
+ * a custom shadcn Dialog picker (components/wallet-picker.tsx) that
+ * detects which ones are installed in the browser.
  */
 export function TigerWalletProvider({ children }: { children: React.ReactNode }) {
   const endpoint = useMemo(() => clusterApiUrl("mainnet-beta"), []);
   const wallets = useMemo(
-    () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
+    () => [
+      new PhantomWalletAdapter(),
+      new SolflareWalletAdapter(),
+      new CoinbaseWalletAdapter(),
+    ],
     []
   );
 
   return (
     <ConnectionProvider endpoint={endpoint}>
       <WalletProvider wallets={wallets} autoConnect>
-        <WalletModalProvider>{children}</WalletModalProvider>
+        {children}
       </WalletProvider>
     </ConnectionProvider>
   );

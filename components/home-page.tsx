@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, Home01Icon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CleanIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, Home01Icon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
-import { SavedStocksPanel } from "@/components/saved-stocks-panel";
 import { CommandBar, type CommandAction } from "@/components/command-bar";
 import { PaperTradingPanel } from "@/components/paper-trading-panel";
 import { SettingsPanel } from "@/components/settings-panel";
@@ -26,14 +25,12 @@ import { BeliefAgent } from "@/components/belief-agent";
 import { PerpsTrading } from "@/components/perps-trading";
 import { PositionsView } from "@/components/positions-view";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
-import { TerminalView } from "@/components/terminal-view";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
 import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
 import { HugeIcon } from "@/components/huge-icon";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
 import { loadAddedCoins, saveAddedCoins, type AddedCoin } from "@/lib/coins";
-import { useSavedStocks } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useTouchLayout } from "@/lib/use-touch-layout";
@@ -42,13 +39,12 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "terminal" | "news";
+type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 
 type PersistedAppState = {
   view?: View;
-  terminalSymbol?: string;
   aiAttachment?: { title: string; link: string; publisher?: string; publishedAt?: number | null; preview?: string } | null;
 };
 
@@ -84,7 +80,6 @@ export default function Home() {
   const [newsSymbol, setNewsSymbol] = useState<Stock | null>(null);
   const [newsIndustry, setNewsIndustry] = useState<string | null>(null);
   const [aiAttachment, setAiAttachment] = useState<{ title: string; link: string; publisher?: string; publishedAt?: number | null; preview?: string } | null>(null);
-  const [terminalSymbol, setTerminalSymbol] = useState("AAPL");
   const [placed, setPlaced] = useState<PlacedCard[]>([]);
   const [clearSignal, setClearSignal] = useState(0);
   const zRef = useRef(10);
@@ -104,9 +99,7 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   // AI chat is one instance, opened from the header icon or the sidebar row.
   const [aiOpen, setAiOpen] = useState(false);
-  const [savedOpen, setSavedOpen] = useState(false);
   const { totalInr } = usePaperAccount();
-  const [savedStocks] = useSavedStocks();
   const isTouchLayout = useTouchLayout();
 
 
@@ -154,8 +147,10 @@ export default function Home() {
       if (appRaw) {
         const parsed = JSON.parse(appRaw) as PersistedAppState;
         if (parsed && typeof parsed === "object") {
-          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "terminal" || parsed.view === "news") setView(parsed.view);
-          if (typeof parsed.terminalSymbol === "string" && parsed.terminalSymbol) setTerminalSymbol(parsed.terminalSymbol);
+          // A persisted "terminal" view (from before the Terminal view was
+          // removed) is not in the whitelist, so it falls back to the
+          // default Predictions view.
+          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news") setView(parsed.view);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
         }
       }
@@ -222,14 +217,13 @@ export default function Home() {
     try {
       const state: PersistedAppState = {
         view,
-        terminalSymbol,
         aiAttachment,
       };
       setSyncedValue(APP_STATE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage errors
     }
-  }, [view, terminalSymbol, aiAttachment]);
+  }, [view, aiAttachment]);
 
   useEffect(() => {
     const missing = placed.filter((c) => !c.stock.domain && !domainResolveRef.current.has(c.stock.symbol));
@@ -287,9 +281,12 @@ export default function Home() {
     setClearSignal((n) => n + 1);
   }, []);
 
-  const openTerminal = useCallback((stock: Stock) => {
-    setTerminalSymbol(stock.symbol);
-    setView("terminal");
+  // The Terminal view is gone; opening a stock now shows its news.
+  // (Used by the canvas card menu and the command bar's "Open news".)
+  const openStockNews = useCallback((stock: Stock) => {
+    setNewsSymbol(stock);
+    setNewsIndustry(null);
+    setView("news");
   }, []);
 
   const handleCommandAction = useCallback((a: CommandAction) => {
@@ -303,22 +300,12 @@ export default function Home() {
         currency: "USD",
         domain: "",
       };
-    if (a.type === "terminal" || a.type === "news" || a.type === "financials") openTerminal(stock);
+    if (a.type === "news") openStockNews(stock);
     else if (a.type === "add") {
       addStock(stock);
       setView("canvas");
     }
-  }, [openTerminal, addStock]);
-
-
-  const terminalStock = stockBySymbol(terminalSymbol) ?? {
-    symbol: terminalSymbol,
-    name: terminalSymbol,
-    exchange: "—",
-    market: "Other" as const,
-    currency: "USD",
-    domain: "",
-  };
+  }, [openStockNews, addStock]);
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
@@ -327,7 +314,6 @@ export default function Home() {
     { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={21} /> },
-    { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={21} /> },
     { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
   ];
 
@@ -456,15 +442,6 @@ export default function Home() {
           </button>
           <button
             type="button"
-            aria-label="Open saved stocks"
-            title="Saved stocks"
-            onClick={() => setSavedOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={Bookmark01Icon} size={18} />
-          </button>
-          <button
-            type="button"
             aria-label="Open settings"
             title="Settings"
             onClick={() => setSettingsOpen(true)}
@@ -559,7 +536,7 @@ export default function Home() {
         ) : view === "positions" ? (
           <PositionsView onNavigate={(v) => setView(v)} />
         ) : view === "canvas" ? (
-          <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
+          <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenNews={openStockNews} clearSignal={clearSignal} />
         ) : view === "news" ? (
           <div className="h-full overflow-y-auto bg-background px-2 py-3 sm:px-4">
             <div className="mx-auto w-full max-w-5xl">
@@ -666,29 +643,12 @@ export default function Home() {
             </div>
           </div>
         ) : (
-          <TerminalView
-            stock={terminalStock}
-            placedSymbols={placed.map((c) => c.stock.symbol)}
-            onSelect={(s) => setTerminalSymbol(s.symbol)}
-          />
+          <PredictionMarkets />
         )}
       </div>
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <SavedStocksPanel
-        open={savedOpen}
-        onClose={() => setSavedOpen(false)}
-        onAddToCanvas={(stock) => {
-          addStock(stock);
-          setView("canvas");
-        }}
-        onOpenNews={(stock) => {
-          setNewsSymbol(stock);
-          setNewsIndustry(null);
-          setView("news");
-        }}
-      />
       <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} onAction={handleCommandAction} />
-      <PaperTradingPanel open={paperOpen} onClose={() => setPaperOpen(false)} defaultSymbol={terminalSymbol} />
+      <PaperTradingPanel open={paperOpen} onClose={() => setPaperOpen(false)} />
       <AiSidebar open={aiOpen} onOpenChange={setAiOpen} hideTrigger attachment={aiAttachment} onClearAttachment={() => setAiAttachment(null)} />
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
         <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
@@ -732,21 +692,6 @@ export default function Home() {
                 >
                   <HugeIcon icon={AiChat02Icon} size={27} />
                   AI assistant
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
-                  onClick={() => {
-                    setSavedOpen(true);
-                    setMenuOpen(false);
-                  }}
-                >
-                  <HugeIcon icon={Bookmark01Icon} size={27} />
-                  Saved Stocks
-                  {savedStocks.length > 0 ? (
-                    <Badge variant="secondary" className="ml-auto">{savedStocks.length}</Badge>
-                  ) : null}
                 </Button>
                 <Button
                   type="button"

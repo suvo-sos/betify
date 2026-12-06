@@ -2,12 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  CalculatorIcon,
   Cancel01Icon,
   News01Icon,
   PlusSignIcon,
   Search01Icon,
-  TerminalIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { STOCKS, type Stock } from "@/lib/stocks";
@@ -15,14 +13,14 @@ import { cn } from "@/lib/utils";
 import { HugeIcon } from "./huge-icon";
 import { StockLogo } from "./stock-logo";
 
-export type CommandActionType = "terminal" | "news" | "financials" | "add";
+export type CommandActionType = "news" | "add";
 
 export type CommandAction = { type: CommandActionType; symbol: string; name?: string };
 
+// The Terminal view is gone, so "Open terminal" and "Open financials"
+// (both opened the terminal) are gone too. News and Add to canvas stay.
 const ACTIONS: { type: CommandActionType; label: string; icon: IconSvgElement }[] = [
-  { type: "terminal", label: "Open terminal", icon: TerminalIcon },
   { type: "news", label: "Open news", icon: News01Icon },
-  { type: "financials", label: "Open financials", icon: CalculatorIcon },
   { type: "add", label: "Add to canvas", icon: PlusSignIcon },
 ];
 
@@ -33,7 +31,7 @@ type SearchResponse = { results?: Stock[] };
 /**
  * Command palette (Ctrl+K). Searches the same /api/search endpoint as
  * StockSearch (live Yahoo, local 77-ticker list as instant fallback).
- * Picking a result shows four function choices for that stock; picking
+ * Picking a result shows two function choices for that stock; picking
  * one fires onAction and closes the palette. The coordinator owns the
  * Ctrl+K shortcut and the header button — this is only the palette.
  */

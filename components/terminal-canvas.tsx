@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Analytics01Icon, ArrowDown01Icon, ArrowUp01Icon, Bookmark01Icon, BookmarkAdd01Icon, Cancel01Icon, CommandLineIcon, Copy01Icon, Delete02Icon, FitToScreenIcon, HelpCircleIcon, InformationCircleIcon, NewspaperIcon, NoteIcon, PackageIcon, Tag01Icon, UserMultiple02Icon, ZoomInIcon, ZoomOutIcon } from "@hugeicons/core-free-icons";
+import { Analytics01Icon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Copy01Icon, Delete02Icon, FitToScreenIcon, HelpCircleIcon, InformationCircleIcon, NewspaperIcon, NoteIcon, PackageIcon, Tag01Icon, UserMultiple02Icon, ZoomInIcon, ZoomOutIcon } from "@hugeicons/core-free-icons";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { currencySymbol, fetchStats, formatCompact, formatPrice, formatStatsText, type StockStats } from "@/lib/stats";
 import { useTouchLayout } from "@/lib/use-touch-layout";
 import { type Stock } from "@/lib/stocks";
-import { isSaved, saveStockResolved, unsaveStock } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { HugeIcon } from "./huge-icon";
 import { StockLogo } from "./stock-logo";
@@ -119,12 +118,12 @@ function connectorColors(key: string) {
 export function TerminalCanvas({
   placed,
   setPlaced,
-  onOpenTerminal,
+  onOpenNews,
   clearSignal = 0,
 }: {
   placed: PlacedCard[];
   setPlaced: React.Dispatch<React.SetStateAction<PlacedCard[]>>;
-  onOpenTerminal: (stock: Stock) => void;
+  onOpenNews: (stock: Stock) => void;
   clearSignal?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1145,19 +1144,9 @@ export function TerminalCanvas({
                 </button>
               </li>
               <li>
-                <button type="button" className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/10 hover:text-accent" onClick={() => { onOpenTerminal(popup.stock); setPopup(null); }}>
-                  <HugeIcon icon={CommandLineIcon} size={16} className="text-muted-foreground transition-colors group-hover:text-accent" />
-                  Open Terminal
-                </button>
-              </li>
-              <li>
-                <button type="button" className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/10 hover:text-accent" onClick={() => {
-                  if (isSaved(popup.stock.symbol)) unsaveStock(popup.stock.symbol);
-                  else saveStockResolved(popup.stock);
-                  setPopup(null);
-                }}>
-                  <HugeIcon icon={isSaved(popup.stock.symbol) ? Bookmark01Icon : BookmarkAdd01Icon} size={16} className="text-muted-foreground transition-colors group-hover:text-accent" />
-                  {isSaved(popup.stock.symbol) ? "Saved ✓" : "Save stock"}
+                <button type="button" className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/10 hover:text-accent" onClick={() => { onOpenNews(popup.stock); setPopup(null); }}>
+                  <HugeIcon icon={NewspaperIcon} size={16} className="text-muted-foreground transition-colors group-hover:text-accent" />
+                  Open News
                 </button>
               </li>
             </ul>

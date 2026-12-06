@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark01Icon, BookmarkAdd01Icon, PlusSignIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { PlusSignIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { STOCKS, type Stock } from "@/lib/stocks";
-import { useSavedStocks } from "@/lib/saved-stocks";
 import { cn } from "@/lib/utils";
 import { HugeIcon } from "./huge-icon";
 import { StockLogo } from "./stock-logo";
@@ -30,7 +29,6 @@ export function StockSearch({
   const [liveOk, setLiveOk] = useState<boolean | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const cacheRef = useRef(new Map<string, Stock[]>());
-  const [saved, saveStock, unsaveStock] = useSavedStocks();
   const seqRef = useRef(0);
   // Tap detector: on touch, a tap's click can be swallowed (e.g. after a
   // scroll gesture in the list), so a still tap adds the stock on pointerup.
@@ -186,9 +184,7 @@ export function StockSearch({
           {results.length === 0 && searching && (
             <li className="px-4 py-6 text-center text-sm text-muted-foreground">Searching Yahoo Finance…</li>
           )}
-          {results.map((s) => {
-            const isSaved = saved.some((x) => x.symbol === s.symbol);
-            return (
+          {results.map((s) => (
             <li key={s.symbol} className="flex items-center gap-0.5 px-1">
               <button
                 type="button"
@@ -212,22 +208,8 @@ export function StockSearch({
                   <HugeIcon icon={PlusSignIcon} size={14} />
                 </span>
               </button>
-              <button
-                type="button"
-                aria-label={isSaved ? `Remove ${s.symbol} from saved` : `Save ${s.symbol}`}
-                title={isSaved ? "Saved" : "Save stock"}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isSaved) unsaveStock(s.symbol);
-                  else saveStock(s);
-                }}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-              >
-                <HugeIcon icon={isSaved ? Bookmark01Icon : BookmarkAdd01Icon} size={16} className={isSaved ? "text-primary" : undefined} />
-              </button>
             </li>
-            );
-          })}
+          ))}
         </ul>
         <p className="border-t border-border px-3 py-2 text-[14.3px] text-muted-foreground">
           {query.trim()

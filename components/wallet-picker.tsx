@@ -3,20 +3,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
-import { Badge } from "@/components/ui/badge";
+import {
+  ArrowRight01Icon,
+  CheckmarkCircle02Icon,
+  Download01Icon,
+  Loading03Icon,
+} from "@hugeicons/core-free-icons";
 import { Card, CardContent } from "@/components/ui/card";
+import { HugeIcon } from "@/components/huge-icon";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 
 /**
- * Wallet picker — a shadcn Dialog window with one Card per wallet
- * (Phantom, Solflare, WalletConnect). It detects the wallets in this
- * browser (readyState) and shows that right in the window.
+ * Wallet picker — a clean shadcn Dialog with one row per wallet
+ * (Phantom, Solflare, WalletConnect). Big wallet icon + name only;
+ * status is a small icon on the right (green check = installed,
+ * arrow = tap to connect, download = not installed, spinner =
+ * connecting). No long text.
  *
  * readyState matters: "Installed" = browser extension, tap to connect.
  * "Loadable" = connectable but not an extension — WalletConnect lives
@@ -95,15 +102,11 @@ export function WalletPicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Connect a wallet</DialogTitle>
-          <DialogDescription>
-            Wallets in this browser are shown below — installed ones are
-            listed first and marked, so you can see what this browser has.
-          </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           {sorted.map((w) => {
             const installed = w.readyState === WalletReadyState.Installed;
             const connectable = isConnectable(w);
@@ -111,32 +114,44 @@ export function WalletPicker({
             return (
               <Card
                 key={w.adapter.name}
-                className="cursor-pointer py-0 transition hover:border-primary hover:shadow-md"
+                className="cursor-pointer py-0 transition hover:bg-accent"
                 onClick={() =>
                   handlePick(w.adapter.name, connectable, w.adapter.url)
                 }
               >
-                <CardContent className="flex items-center gap-3 px-4 py-3.5">
+                <CardContent className="flex items-center gap-4 px-4 py-3.5">
                   <img
                     src={w.adapter.icon}
                     alt={`${w.adapter.name} icon`}
-                    className="h-9 w-9 shrink-0 rounded-lg"
+                    className="h-11 w-11 shrink-0 rounded-xl"
                   />
                   <span className="min-w-0 flex-1 truncate text-base font-semibold">
                     {w.adapter.name}
                   </span>
                   {busy ? (
-                    <Badge variant="secondary">Connecting…</Badge>
+                    <HugeIcon
+                      icon={Loading03Icon}
+                      size={20}
+                      className="shrink-0 animate-spin text-muted-foreground"
+                    />
                   ) : installed ? (
-                    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
-                      Installed in this browser
-                    </Badge>
+                    <HugeIcon
+                      icon={CheckmarkCircle02Icon}
+                      size={22}
+                      className="shrink-0 text-emerald-500"
+                    />
                   ) : connectable ? (
-                    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
-                      Tap to connect
-                    </Badge>
+                    <HugeIcon
+                      icon={ArrowRight01Icon}
+                      size={20}
+                      className="shrink-0 text-muted-foreground"
+                    />
                   ) : (
-                    <Badge variant="outline">Not in this browser — Get</Badge>
+                    <HugeIcon
+                      icon={Download01Icon}
+                      size={20}
+                      className="shrink-0 text-muted-foreground"
+                    />
                   )}
                 </CardContent>
               </Card>

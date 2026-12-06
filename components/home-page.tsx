@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
 import { useErrorToasts } from "@/components/error-toasts";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Bookmark01Icon, Car01Icon, ChartLineData01Icon, ChipIcon, CleanIcon, CloudIcon, CommandLineIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon, Loader2Icon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -23,6 +23,9 @@ import { StockSearch } from "@/components/stock-search";
 import { CoinSearch } from "@/components/coin-search";
 import { CoinsHome } from "@/components/coins-home";
 import { PredictionMarkets } from "@/components/prediction-markets";
+import { BeliefAgent } from "@/components/belief-agent";
+import { PerpsTrading } from "@/components/perps-trading";
+import { PositionsView } from "@/components/positions-view";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
 import { TerminalChart, type TF } from "@/components/terminal-chart";
 import { TerminalView } from "@/components/terminal-view";
@@ -43,7 +46,7 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "predictions" | "canvas" | "chart" | "terminal" | "markets" | "news";
+type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "chart" | "terminal" | "markets" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 const RAFTA_CACHE_KEY = "stock-rafta-cache";
@@ -184,7 +187,7 @@ export default function Home() {
         if (parsed && typeof parsed === "object") {
           const nextSymbol = typeof parsed.chartSymbol === "string" && parsed.chartSymbol ? parsed.chartSymbol : "AAPL";
           const nextRange = typeof parsed.raftaRange === "string" ? (parsed.raftaRange as TF) : "1D";
-          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
+          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
           if (typeof parsed.chartSymbol === "string" && parsed.chartSymbol) setChartSymbol(parsed.chartSymbol);
           if (typeof parsed.chartTf === "string") setChartTf(parsed.chartTf as TF);
           if (typeof parsed.raftaRange === "string") setRaftaRange(parsed.raftaRange as TF);
@@ -455,6 +458,9 @@ export default function Home() {
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
     { id: "home", label: "Home", icon: <HugeIcon icon={Bitcoin01Icon} size={16} /> },
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={16} /> },
+    { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={16} /> },
+    { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={16} /> },
+    { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={16} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={16} /> },
     { id: "chart", label: "Chart", icon: <HugeIcon icon={ChartLineData01Icon} size={16} /> },
     { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={16} /> },
@@ -737,6 +743,12 @@ export default function Home() {
           <CoinsHome added={addedCoins} />
         ) : view === "predictions" ? (
           <PredictionMarkets />
+        ) : view === "belief" ? (
+          <BeliefAgent onNavigate={(v) => setView(v)} />
+        ) : view === "perps" ? (
+          <PerpsTrading />
+        ) : view === "positions" ? (
+          <PositionsView onNavigate={(v) => setView(v)} />
         ) : view === "canvas" ? (
           <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenChart={openChart} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
         ) : view === "chart" ? (

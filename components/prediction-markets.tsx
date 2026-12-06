@@ -658,21 +658,36 @@ export function PredictionMarkets() {
                     </a>
                   </p>
                 ) : null}
+                {burnerReady && burner.balances && burner.balances.sol < 0.005 ? (
+                  <p className="text-sm text-amber-600">
+                    No SOL for fees — your test wallet has {burner.balances.sol.toFixed(3)} SOL
+                    and the faucet hit its daily cap (retry in ~5h). On-chain trades will fail
+                    until SOL arrives.
+                  </p>
+                ) : null}
                 <Button
                   type="button"
                   className="h-11"
-                  disabled={!burnerReady || !quote || tradeBusy || amountRaw <= 0}
+                  disabled={
+                    !burnerReady ||
+                    !quote ||
+                    tradeBusy ||
+                    amountRaw <= 0 ||
+                    (burnerReady && burner.balances !== null && burner.balances.sol < 0.005)
+                  }
                   onClick={() => void buy()}
                 >
                   {tradeBusy ? (
                     <Loader2Icon className="size-4 animate-spin" />
                   ) : null}
-                  {burnerReady
-                    ? `Buy ${tradeSide === "yes" ? "YES" : "NO"}`
-                    : "Setting up test wallet…"}
+                  {!burnerReady
+                    ? "Setting up test wallet…"
+                    : burner.balances !== null && burner.balances.sol < 0.005
+                      ? "Buy — needs SOL for fees"
+                      : `Buy ${tradeSide === "yes" ? "YES" : "NO"}`}
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">
-                  Test trade on Solana devnet — play money, no real value.
+                  Real on-chain trade on Solana devnet — play money, no real value.
                 </p>
               </div>
             ) : null}
@@ -761,14 +776,28 @@ export function PredictionMarkets() {
                   </a>
                 </p>
               ) : null}
+              {burnerReady && burner.balances && burner.balances.sol < 0.05 ? (
+                <p className="text-sm text-amber-600">
+                  Creating a market costs ~0.04 SOL in fees — your test wallet has{" "}
+                  {burner.balances.sol.toFixed(3)} SOL and the faucet is capped.
+                </p>
+              ) : null}
               <Button
                 type="button"
                 className="h-11"
-                disabled={!burnerReady || createBusy}
+                disabled={
+                  !burnerReady ||
+                  createBusy ||
+                  (burnerReady && burner.balances !== null && burner.balances.sol < 0.05)
+                }
                 onClick={() => void createMarket()}
               >
                 {createBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
-                {burnerReady ? "Create market" : "Setting up test wallet…"}
+                {!burnerReady
+                  ? "Setting up test wallet…"
+                  : burner.balances !== null && burner.balances.sol < 0.05
+                    ? "Create market — needs SOL"
+                    : "Create market"}
               </Button>
             </div>
           </DialogContent>

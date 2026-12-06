@@ -1,9 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RefreshIcon } from "@hugeicons/core-free-icons";
-import { HugeIcon } from "@/components/huge-icon";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { CoinQuote } from "@/lib/coins";
@@ -46,24 +43,6 @@ export function CoinsHome() {
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
       <div className="mx-auto w-full max-w-2xl">
-        <div className="mb-3 flex items-center justify-between px-1">
-          <div>
-            <h1 className="text-xl font-bold">Tiger Trade</h1>
-            <p className="text-sm text-muted-foreground">
-              Bet on what you believe — live coin prices
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            <HugeIcon icon={RefreshIcon} size={14} />
-            Refresh
-          </Button>
-        </div>
         {loading && quotes.length === 0 ? (
           <p className="px-1 text-sm text-muted-foreground">Loading coins…</p>
         ) : (
@@ -73,7 +52,22 @@ export function CoinsHome() {
               return (
                 <Card key={q.symbol} className="py-0">
                   <CardContent className="flex items-center gap-3 px-4 py-3.5">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
+                    <img
+                      src={q.iconUrl}
+                      alt={`${q.name} logo`}
+                      className="h-10 w-10 shrink-0 rounded-full object-cover"
+                      loading="lazy"
+                      onError={(e) => {
+                        // If a logo fails to load, fall back to the letter.
+                        const img = e.currentTarget;
+                        img.style.display = "none";
+                        const fallback = img.nextElementSibling as HTMLElement | null;
+                        if (fallback) fallback.style.display = "flex";
+                      }}
+                    />
+                    <span
+                      className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary"
+                    >
                       {q.symbol.slice(0, 2)}
                     </span>
                     <span className="min-w-0 flex-1">

@@ -88,6 +88,11 @@ export default function Home() {
   const justLoadedRef = useRef(false);
   const appStateLoadedRef = useRef(false);
   const appStateJustLoadedRef = useRef(false);
+  // True once the user has picked a view after mount. The post-sync
+  // restore must not yank the view back to a stale D1 value after the
+  // user already navigated (e.g. tapping Paper trading then having the
+  // view snap back to Predictions when the sync lands).
+  const viewTouchedRef = useRef(false);
   const [syncedReady, setSyncedReady] = useState(false);
   const themeRef = useRef<string | undefined>(undefined);
   const domainResolveRef = useRef<Set<string>>(new Set());
@@ -152,8 +157,13 @@ export default function Home() {
         if (parsed && typeof parsed === "object") {
           // A persisted "terminal" view (from before the Terminal view was
           // removed) is not in the whitelist, so it falls back to the
-          // default Predictions view.
-          if (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news") setView(parsed.view);
+          // default Predictions view. On the post-sync call (first=false)
+          // skip the restore if the user already picked a view, or the
+          // sync would yank it back to a stale D1 value.
+          if (
+            (first || !viewTouchedRef.current) &&
+            (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news")
+          ) setView(parsed.view);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
         }
       }
@@ -217,6 +227,8 @@ export default function Home() {
       appStateJustLoadedRef.current = false;
       return;
     }
+    // Any view change after the initial restore is the user navigating.
+    viewTouchedRef.current = true;
     try {
       const state: PersistedAppState = {
         view,

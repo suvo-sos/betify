@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { WalletPicker } from "@/components/wallet-picker";
 
 /**
- * /login — Tiger Trade welcome screen. Clean orange page, Tiger Trade
- * on top, Connect Wallet at the bottom and Skip below it. Connecting a
- * wallet stores the login in D1 and enters the app; Skip enters without
- * a wallet (paper trading). Remembered per device so it only shows once.
+ * /login — Tiger Trade welcome screen. Clean bright-blue (#2391FF) page,
+ * new ✲ logo on top, Connect Wallet at the bottom and Skip below it.
+ * Connecting a wallet stores the login in D1 and enters the app; Skip
+ * enters without a wallet (paper trading). Remembered per device so it
+ * only shows once.
  */
 export default function Login() {
   const router = useRouter();
@@ -58,10 +59,15 @@ export default function Login() {
   return (
     <div
       className="fixed inset-0 z-40 flex flex-col items-center justify-between px-6 py-14"
-      style={{ background: "#F97316" }}
+      style={{ background: "#2391FF" }}
     >
       <div className="flex flex-col items-center pt-10 text-center">
-        <div className="text-5xl font-extrabold tracking-tight text-white">
+        <img
+          src="/tiger-trade-logo-blue.webp"
+          alt="Tiger Trade"
+          className="h-24 w-24 rounded-3xl shadow-lg"
+        />
+        <div className="mt-6 text-5xl font-extrabold tracking-tight text-white">
           Tiger Trade
         </div>
         <div className="mt-3 text-base font-medium text-white/85">
@@ -74,7 +80,7 @@ export default function Login() {
           type="button"
           size="lg"
           onClick={() => setPickerOpen(true)}
-          className="h-14 w-full rounded-full bg-white text-lg font-bold text-[#F97316] shadow-lg hover:bg-white/90"
+          className="h-14 w-full rounded-full bg-white text-lg font-bold text-[#2391FF] shadow-lg hover:bg-white/90"
         >
           Connect Wallet
         </Button>

@@ -15,11 +15,14 @@ import {
 
 /**
  * Wallet picker — a shadcn Dialog window with one Card per wallet
- * (Phantom and Solflare). It detects the wallets in this browser
- * (readyState) and shows that right in the window: installed wallets
- * are listed first with a green "Installed in this browser" badge.
- * Tapping an installed wallet connects it; tapping one that isn't
- * installed opens its website so the user can install it.
+ * (Phantom, Solflare, WalletConnect). It detects the wallets in this
+ * browser (readyState) and shows that right in the window.
+ *
+ * readyState matters: "Installed" = browser extension, tap to connect.
+ * "Loadable" = connectable but not an extension — WalletConnect lives
+ * here: tap to connect and its modal opens (QR on desktop, deep link
+ * to the wallet app on a phone). Only "NotDetected"/"Unsupported"
+ * opens the wallet's website to install it.
  *
  * Connect flow: select() only picks the wallet — the actual connect()
  * runs in the effect below, after the selected wallet has landed in
@@ -40,11 +43,24 @@ export function WalletPicker({
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Connectable = extension installed, or loadable (WalletConnect).
+  // Only NotDetected / Unsupported fall through to "get the wallet".
+  function isConnectable(w: (typeof wallets)[number]) {
+    return (
+      w.readyState === WalletReadyState.Installed ||
+      w.readyState === WalletReadyState.Loadable
+    );
+  }
+
   const sorted = useMemo(() => {
     return [...wallets].sort((a, b) => {
-      const aInstalled = a.readyState === WalletReadyState.Installed ? 0 : 1;
-      const bInstalled = b.readyState === WalletReadyState.Installed ? 0 : 1;
-      return aInstalled - bInstalled;
+      const rank = (w: (typeof wallets)[number]) =>
+        w.readyState === WalletReadyState.Installed
+          ? 0
+          : w.readyState === WalletReadyState.Loadable
+            ? 1
+            : 2;
+      return rank(a) - rank(b);
     });
   }, [wallets]);
 
@@ -67,9 +83,9 @@ export function WalletPicker({
       .finally(() => setConnecting(false));
   }, [pendingConnect, wallet, connect, onConnected, onOpenChange]);
 
-  function handlePick(name: string, installed: boolean, url: string) {
+  function handlePick(name: string, connectable: boolean, url: string) {
     setError(null);
-    if (!installed) {
+    if (!connectable) {
       window.open(url, "_blank", "noopener,noreferrer");
       return;
     }
@@ -90,13 +106,14 @@ export function WalletPicker({
         <div className="flex flex-col gap-2.5">
           {sorted.map((w) => {
             const installed = w.readyState === WalletReadyState.Installed;
+            const connectable = isConnectable(w);
             const busy = connecting && wallet?.adapter.name === w.adapter.name;
             return (
               <Card
                 key={w.adapter.name}
                 className="cursor-pointer py-0 transition hover:border-primary hover:shadow-md"
                 onClick={() =>
-                  handlePick(w.adapter.name, installed, w.adapter.url)
+                  handlePick(w.adapter.name, connectable, w.adapter.url)
                 }
               >
                 <CardContent className="flex items-center gap-3 px-4 py-3.5">
@@ -113,6 +130,10 @@ export function WalletPicker({
                   ) : installed ? (
                     <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
                       Installed in this browser
+                    </Badge>
+                  ) : connectable ? (
+                    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
+                      Tap to connect
                     </Badge>
                   ) : (
                     <Badge variant="outline">Not in this browser — Get</Badge>

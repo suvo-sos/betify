@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Tiger Trade — Solana perps & prediction markets terminal",
-  description: "A Bloomberg-terminal-like stock workspace: dotted canvas, Yahoo Finance stocks from 🇺🇸 New York, 🇭🇰 Hong Kong, 🇨🇳 China and 🇮🇳 India, a full-size chart, and a 24-panel terminal view.",
+  description: "Tiger Trade — Solana perps & prediction markets terminal. Bet on what you believe.",
   appleWebApp: { capable: true, statusBarStyle: "black", title: "Tiger Trade" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
   manifest: "/manifest.webmanifest",
@@ -34,7 +34,7 @@ export const viewport: Viewport = {
   // hijack those gestures. The canvas has its own zoom controls instead.
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#287AFF",
+  themeColor: "#F97316",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

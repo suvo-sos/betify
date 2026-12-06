@@ -20,6 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { StockSearch } from "@/components/stock-search";
+import { CoinsHome } from "@/components/coins-home";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
 import { TerminalChart, type TF } from "@/components/terminal-chart";
 import { TerminalView } from "@/components/terminal-view";
@@ -36,7 +37,7 @@ import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state
 import { useTouchLayout } from "@/lib/use-touch-layout";
 import { useRouter } from "next/navigation";
 
-type View = "canvas" | "chart" | "terminal" | "markets" | "news";
+type View = "home" | "canvas" | "chart" | "terminal" | "markets" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 const RAFTA_CACHE_KEY = "stock-rafta-cache";
@@ -57,7 +58,7 @@ export default function Home() {
   const router = useRouter();
   const { connected, publicKey, wallet, disconnect } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [view, setView] = useState<View>("canvas");
+  const [view, setView] = useState<View>("home");
   // Entry gate: if this device hasn't entered via /login yet, send
   // them there. /login sets tiger-trade-entered and sends them back.
   useEffect(() => {
@@ -171,7 +172,7 @@ export default function Home() {
         if (parsed && typeof parsed === "object") {
           const nextSymbol = typeof parsed.chartSymbol === "string" && parsed.chartSymbol ? parsed.chartSymbol : "AAPL";
           const nextRange = typeof parsed.raftaRange === "string" ? (parsed.raftaRange as TF) : "1D";
-          if (parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
+          if (parsed.view === "home" || parsed.view === "canvas" || parsed.view === "chart" || parsed.view === "terminal" || parsed.view === "markets" || parsed.view === "news") setView(parsed.view);
           if (typeof parsed.chartSymbol === "string" && parsed.chartSymbol) setChartSymbol(parsed.chartSymbol);
           if (typeof parsed.chartTf === "string") setChartTf(parsed.chartTf as TF);
           if (typeof parsed.raftaRange === "string") setRaftaRange(parsed.raftaRange as TF);
@@ -420,6 +421,7 @@ export default function Home() {
   };
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
+    { id: "home", label: "Home", icon: <HugeIcon icon={Bitcoin01Icon} size={16} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={16} /> },
     { id: "chart", label: "Chart", icon: <HugeIcon icon={ChartLineData01Icon} size={16} /> },
     { id: "terminal", label: "Terminal", icon: <HugeIcon icon={CommandLineIcon} size={16} /> },
@@ -683,7 +685,9 @@ export default function Home() {
       </header>
       <PriceAlertsEngine />
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {view === "canvas" ? (
+        {view === "home" ? (
+          <CoinsHome />
+        ) : view === "canvas" ? (
           <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenChart={openChart} onOpenTerminal={openTerminal} clearSignal={clearSignal} />
         ) : view === "chart" ? (
           <TerminalChart symbol={chartSymbol} stock={chartStock} tf={chartTf} onTfChange={setChartTf} newsDots={chartNews} financeDots={chartFinancials} onAttachNews={(item) => setAiAttachment(item)} holding={chartHolding} trades={chartTrades} onTrade={refreshPrices} />

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { Github01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
+import { HugeIcon } from "@/components/huge-icon";
 import { WalletPicker } from "@/components/wallet-picker";
 import { HeroField, useReducedMotion } from "@/components/hero-field";
 
@@ -87,15 +89,27 @@ export default function Login() {
       <div className="tt-hero-bg" aria-hidden="true" />
       <HeroField glyph="arrow" light="#DBE6FF" dark="#1A5FCC" reduced={reduced} />
 
-      <div className="relative flex w-full items-center gap-2 px-6 pt-6">
-        <img
-          src="/betify-mark-white.svg"
-          alt=""
-          className="h-6 w-6"
-        />
-        <span className="text-base font-extrabold tracking-tight text-white">
-          Betify
-        </span>
+      <div className="relative flex w-full items-center justify-between px-6 pt-6">
+        <div className="flex items-center gap-2">
+          <img
+            src="/betify-mark-white.svg"
+            alt=""
+            className="h-6 w-6"
+          />
+          <span className="text-base font-extrabold tracking-tight text-white">
+            Betify
+          </span>
+        </div>
+        <a
+          href="https://github.com/suvo-sos/betify"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-bold text-[#0c0e13]"
+          style={{ background: "#ACEF3E" }}
+        >
+          <HugeIcon icon={Github01Icon} size={16} />
+          GitHub
+        </a>
       </div>
 
       <div className="tt-hero-copy flex min-h-0 flex-1 flex-col items-center justify-center px-5">

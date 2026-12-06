@@ -24,14 +24,14 @@ export default function Login() {
     } catch {
       // ignore
     }
-    router.replace("/");
+    router.replace("/home");
   }, [router]);
 
-  // Already entered on this device → go straight to the app.
+  // Already entered on this device → go straight to the Home Page.
   useEffect(() => {
     try {
       if (localStorage.getItem("tiger-trade-entered") === "1") {
-        router.replace("/");
+        router.replace("/home");
       }
     } catch {
       // ignore

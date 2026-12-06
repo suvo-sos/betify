@@ -8,9 +8,9 @@ import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
 import { CommandBar, type CommandAction } from "@/components/command-bar";
-import { PaperTradingPanel } from "@/components/paper-trading-panel";
+
 import { SettingsPanel } from "@/components/settings-panel";
-import { formatInrCompact, usePaperAccount } from "@/lib/paper-trading";
+import { useBetifyPaper } from "@/lib/betify-paper";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -94,12 +94,15 @@ export default function Home() {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [paperOpen, setPaperOpen] = useState(false);
+
   const [cmdOpen, setCmdOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // AI chat is one instance, opened from the header icon or the sidebar row.
   const [aiOpen, setAiOpen] = useState(false);
-  const { totalInr } = usePaperAccount();
+  const { paperUsdc, perpBalance } = useBetifyPaper();
+  const paperTotalUsd = paperUsdc + perpBalance;
+  const fmtUsdShort = (n: number) =>
+    `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   const isTouchLayout = useTouchLayout();
 
 
@@ -400,10 +403,10 @@ export default function Home() {
           type="button"
           aria-label="Open paper trading"
           title="Paper trading"
-          onClick={() => setPaperOpen(true)}
+          onClick={() => setView("positions")}
           className="hidden h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-xs font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-100 lg:inline-flex"
         >
-          {formatInrCompact(totalInr)}
+          {fmtUsdShort(paperTotalUsd)}
         </button>
         <div className="ml-auto hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
           {view === "home" && (
@@ -648,7 +651,7 @@ export default function Home() {
       </div>
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} onAction={handleCommandAction} />
-      <PaperTradingPanel open={paperOpen} onClose={() => setPaperOpen(false)} />
+
       <AiSidebar open={aiOpen} onOpenChange={setAiOpen} hideTrigger attachment={aiAttachment} onClearAttachment={() => setAiAttachment(null)} />
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
         <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
@@ -713,12 +716,12 @@ export default function Home() {
                 variant="outline"
                 className="h-[3.25rem] w-full justify-between px-3 text-[1.1375rem]"
                 onClick={() => {
-                  setPaperOpen(true);
+                  setView("positions");
                   setMenuOpen(false);
                 }}
               >
                 <span>Paper trading</span>
-                <Badge variant="secondary">{formatInrCompact(totalInr)}</Badge>
+                <Badge variant="secondary">{fmtUsdShort(paperTotalUsd)}</Badge>
               </Button>
             </div>
           </ScrollArea>

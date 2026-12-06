@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Github01Icon } from "@hugeicons/core-free-icons";
+import { FastForwardIcon, Github01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { HugeIcon } from "@/components/huge-icon";
 import { WalletPicker } from "@/components/wallet-picker";
@@ -77,10 +77,10 @@ export default function Login() {
         .tt-hero-field{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
         .tt-hero-canvas{display:block;max-width:none;position:absolute;left:0;top:0}
         .tt-hero-copy{position:relative;text-align:center;color:#fff;pointer-events:none}
-        .tt-hero-title{display:flex;flex-direction:column;align-items:center;font-size:clamp(48px,9vw,120px);font-weight:800;letter-spacing:-.055em;line-height:.98;padding-bottom:.06em;text-shadow:0 10px 50px rgba(10,42,107,.45)}
+        .tt-hero-title{display:flex;flex-direction:column;align-items:center;font-size:clamp(56px,10.5vw,140px);font-weight:800;letter-spacing:-.055em;line-height:.98;padding-bottom:.06em;text-shadow:0 10px 50px rgba(10,42,107,.45)}
         .tt-hero-title-line{display:flex;justify-content:center}
         .tt-hero-title-ch{display:inline-block;animation:tt-rise-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 55ms + 120ms)}
-        .tt-hero-tagline{margin-top:clamp(4px,1vw,10px);font-size:clamp(18px,1.95vw,24px);font-weight:500;letter-spacing:-.02em;line-height:1.22;text-shadow:0 2px 20px rgba(10,42,107,.5)}
+        .tt-hero-tagline{margin-top:clamp(4px,1vw,10px);font-size:clamp(21px,2.4vw,30px);font-weight:500;letter-spacing:-.02em;line-height:1.22;text-shadow:0 2px 20px rgba(10,42,107,.5)}
         .tt-hero-tag-line{display:block;animation:tt-rise-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 90ms + 520ms)}
         .tt-hero-ctas{pointer-events:auto}
         @keyframes tt-rise-in{from{opacity:0;transform:translateY(.35em);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
@@ -138,22 +138,24 @@ export default function Login() {
           </span>
         </p>
 
-        <div className="tt-hero-ctas mt-20 flex w-full max-w-md flex-row items-center gap-3">
+        <div className="tt-hero-ctas mt-32 flex w-full max-w-md flex-row items-center gap-3">
           <Button
             type="button"
             size="lg"
             onClick={() => setPickerOpen(true)}
-            className="h-14 flex-1 rounded-full bg-white text-lg font-bold text-[#2391FF] shadow-lg hover:bg-white/90"
+            className="h-14 flex-1 gap-2 rounded-full bg-white text-lg font-bold text-[#2391FF] shadow-lg hover:bg-white/90"
           >
+            <HugeIcon icon={Wallet01Icon} size={20} />
             Connect Wallet
           </Button>
           <Button
             type="button"
             size="lg"
             onClick={enter}
-            className="h-14 w-auto shrink-0 rounded-full bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-lg"
+            className="h-14 w-auto shrink-0 gap-1.5 rounded-full bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-lg"
           >
             Skip
+            <HugeIcon icon={FastForwardIcon} size={18} />
           </Button>
         </div>
       </div>

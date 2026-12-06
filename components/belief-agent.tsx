@@ -63,7 +63,7 @@ const SUGGESTIONS = [
 export function BeliefAgent({
   onNavigate,
 }: {
-  onNavigate?: (view: "predictions" | "positions" | "perps") => void;
+  onNavigate?: (view: "predictions" | "positions") => void;
 }) {
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
   const paper = useBetifyPaper();

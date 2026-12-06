@@ -21,12 +21,7 @@ import {
   type MarketPosition,
 } from "@/lib/pm-amm";
 import {
-  closePerpPosition,
-  isLiquidated,
-  liquidatePerpPosition,
   claimPaperPredictionTrade,
-  perpLiqPrice,
-  perpPnlUsd,
   useBetifyPaper,
   type PaperPredictionTrade,
 } from "@/lib/betify-paper";
@@ -45,8 +40,6 @@ function fmtPrice(p: number | null | undefined): string {
     ? `$${p.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
     : `$${p.toLocaleString("en-US", { maximumFractionDigits: 4 })}`;
 }
-
-type CoinQuote = { symbol: string; price: number | null };
 
 /** Current value of a paper prediction trade, from the live/resolved market. */
 function paperTradeValue(
@@ -67,19 +60,18 @@ function paperTradeValue(
 
 /**
  * Positions — one dashboard for everything you hold:
- * paper prediction trades, paper perps, and on-chain burner positions.
+ * paper prediction trades and on-chain burner positions.
  */
 export function PositionsView({
   onNavigate,
 }: {
-  onNavigate?: (view: "predictions" | "perps" | "belief") => void;
+  onNavigate?: (view: "predictions" | "belief") => void;
 }) {
   const paper = useBetifyPaper();
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
   const [onChain, setOnChain] = useState<Map<string, MarketPosition>>(new Map());
-  const [prices, setPrices] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -101,13 +93,6 @@ export function PositionsView({
         const pos = await fetchPositions(client, [...live, ...res], burnerPublicKey);
         setOnChain(pos);
       }
-      const resCoins = await fetch("/api/coins");
-      const data = (await resCoins.json()) as { quotes?: CoinQuote[] };
-      if (Array.isArray(data.quotes)) {
-        const map: Record<string, number> = {};
-        for (const q of data.quotes) if (q.price != null) map[q.symbol] = q.price;
-        setPrices(map);
-      }
     } catch {
       // keep last data on a failed poll
     } finally {
@@ -126,19 +111,6 @@ export function PositionsView({
     const t = setInterval(tick, POLL_MS);
     return () => clearInterval(t);
   }, []);
-
-  // Auto-liquidate open perps when the mark crosses the liq price.
-  const openPerpsRef = useRef(paper.perpPositions.filter((p) => p.status === "open"));
-  openPerpsRef.current = paper.perpPositions.filter((p) => p.status === "open");
-  const pricesRef = useRef(prices);
-  pricesRef.current = prices;
-  useEffect(() => {
-    for (const pos of openPerpsRef.current) {
-      const mark = pricesRef.current[pos.symbol];
-      if (mark == null) continue;
-      if (isLiquidated(pos, mark)) liquidatePerpPosition(pos.id, mark);
-    }
-  }, [prices]);
 
   const byPda = useMemo(() => {
     const m = new Map<string, LiveMarket>();
@@ -162,30 +134,7 @@ export function PositionsView({
     return { value, pnl: value - 1000, openValue, known };
   }, [paper.predTrades, paper.paperUsdc, byPda]);
 
-  // ---- perp totals (paper USD) ----
-  const perpValuation = useMemo(() => {
-    let unrealised = 0;
-    let lockedMargin = 0;
-    for (const pos of paper.perpPositions) {
-      if (pos.status !== "open") continue;
-      lockedMargin += pos.marginUsd;
-      const mark = prices[pos.symbol];
-      if (mark != null) unrealised += perpPnlUsd(pos, mark);
-    }
-    const value = paper.perpBalance + lockedMargin + unrealised;
-    return { value, pnl: value - 10000, unrealised };
-  }, [paper.perpPositions, paper.perpBalance, prices]);
-
-  const grandPnl = predValuation.pnl + perpValuation.pnl;
-
-  const openPerps = useMemo(
-    () => paper.perpPositions.filter((p) => p.status === "open"),
-    [paper.perpPositions],
-  );
-  const closedPerps = useMemo(
-    () => paper.perpPositions.filter((p) => p.status !== "open").slice(0, 10),
-    [paper.perpPositions],
-  );
+  const grandPnl = predValuation.pnl;
 
   const onChainRows = useMemo(() => {
     const rows: { market: LiveMarket; pos: MarketPosition }[] = [];
@@ -228,27 +177,8 @@ export function PositionsView({
     }
   }
 
-  async function closePerp(id: string) {
-    const pos = paper.perpPositions.find((p) => p.id === id);
-    if (!pos) return;
-    const mark = prices[pos.symbol];
-    if (mark == null) {
-      setActionError("No live price right now — try again in a moment.");
-      return;
-    }
-    setActionBusy(`close:${id}`);
-    try {
-      closePerpPosition(id, mark);
-      paper.refresh();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setActionBusy(null);
-    }
-  }
-
   const hasAnything =
-    paper.predTrades.length > 0 || paper.perpPositions.length > 0 || onChainRows.length > 0;
+    paper.predTrades.length > 0 || onChainRows.length > 0;
 
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
@@ -259,7 +189,7 @@ export function PositionsView({
         </div>
 
         {/* Totals */}
-        <div className="mb-3 grid grid-cols-3 gap-2">
+        <div className="mb-3 grid grid-cols-2 gap-2">
           <Card className="py-0">
             <CardContent className="px-3 py-3">
               <div className="text-[14.3px] font-medium text-muted-foreground">Total P&L</div>
@@ -282,18 +212,6 @@ export function PositionsView({
               </div>
             </CardContent>
           </Card>
-          <Card className="py-0">
-            <CardContent className="px-3 py-3">
-              <div className="text-[14.3px] font-medium text-muted-foreground">Perps</div>
-              <div className={cn("text-lg font-bold tabular-nums", perpValuation.pnl >= 0 ? "text-emerald-600" : "text-red-500")}>
-                {perpValuation.pnl >= 0 ? "+" : ""}
-                {fmtUsd(perpValuation.pnl)}
-              </div>
-              <div className="text-[14.3px] tabular-nums text-muted-foreground">
-                value {fmtUsd(perpValuation.value)}
-              </div>
-            </CardContent>
-          </Card>
         </div>
 
         <p className="mb-3 px-1 text-xs text-muted-foreground">
@@ -309,7 +227,7 @@ export function PositionsView({
               <HugeIcon icon={Wallet01Icon} size={28} className="mx-auto mb-2 text-muted-foreground" />
               <p className="mb-1 text-sm font-semibold">No positions yet</p>
               <p className="mb-3 text-sm text-muted-foreground">
-                Place your first trade — a belief, a prediction market, or a perp.
+                Place your first trade — a belief or a prediction market.
               </p>
               {onNavigate ? (
                 <div className="flex justify-center gap-2">
@@ -318,9 +236,6 @@ export function PositionsView({
                   </Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("predictions")}>
                     Predictions
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("perps")}>
-                    Perps
                   </Button>
                 </div>
               ) : null}
@@ -397,75 +312,6 @@ export function PositionsView({
                               </Button>
                             ) : null}
                           </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </>
-            ) : null}
-
-            {/* Perp positions */}
-            {paper.perpPositions.length > 0 ? (
-              <>
-                <h2 className="mb-2 px-1 text-base font-bold">
-                  Perp positions <span className="text-sm font-normal text-muted-foreground">(paper USD · balance {fmtUsd(paper.perpBalance)})</span>
-                </h2>
-                <div className="mb-4 flex flex-col gap-2">
-                  {openPerps.map((pos) => {
-                    const mark = prices[pos.symbol] ?? null;
-                    const pnl = mark !== null ? perpPnlUsd(pos, mark) : null;
-                    const pnlPct = pnl !== null ? (pnl / pos.marginUsd) * 100 : null;
-                    const up = pnl !== null && pnl >= 0;
-                    return (
-                      <Card key={pos.id} className="py-0">
-                        <CardContent className="px-4 py-3.5">
-                          <div className="mb-1 flex items-center gap-2">
-                            <Badge variant={pos.side === "long" ? "default" : "secondary"}>
-                              {pos.side === "long" ? "LONG" : "SHORT"} {pos.leverage}x
-                            </Badge>
-                            <span className="text-sm font-bold">{pos.symbol}</span>
-                            <span className="text-xs tabular-nums text-muted-foreground">
-                              {fmtUsd(pos.sizeUsd)} · entry {fmtPrice(pos.entryPrice)} · liq {fmtPrice(perpLiqPrice(pos.side, pos.entryPrice, pos.leverage))}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className={cn("text-base font-bold tabular-nums", pnl === null ? "text-muted-foreground" : up ? "text-emerald-600" : "text-red-500")}>
-                              {pnl === null ? "—" : `${up ? "+" : ""}${fmtUsd(pnl)} (${pnlPct !== null ? `${up ? "+" : ""}${pnlPct.toFixed(1)}%` : "—"})`}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-8"
-                              disabled={actionBusy === `close:${pos.id}` || mark === null}
-                              onClick={() => void closePerp(pos.id)}
-                            >
-                              {actionBusy === `close:${pos.id}` ? (
-                                <Loader2Icon className="size-4 animate-spin" />
-                              ) : null}
-                              Close
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                  {closedPerps.map((pos) => {
-                    const up = (pos.closePnlUsd ?? 0) >= 0;
-                    return (
-                      <Card key={pos.id} className="py-0 opacity-80">
-                        <CardContent className="flex items-center gap-2 px-4 py-3">
-                          <Badge variant="outline" className="shrink-0">
-                            {pos.status === "liquidated" ? "LIQ" : "CLOSED"}
-                          </Badge>
-                          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                            {pos.side === "long" ? "LONG" : "SHORT"} {pos.leverage}x {pos.symbol}
-                          </span>
-                          <span className={cn("shrink-0 text-sm font-semibold tabular-nums", up ? "text-emerald-600" : "text-red-500")}>
-                            {up ? "+" : ""}
-                            {fmtUsd(pos.closePnlUsd ?? 0)}
-                          </span>
                         </CardContent>
                       </Card>
                     );

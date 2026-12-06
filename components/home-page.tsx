@@ -22,7 +22,6 @@ import { CoinSearch } from "@/components/coin-search";
 import { CoinsHome } from "@/components/coins-home";
 import { PredictionMarkets } from "@/components/prediction-markets";
 import { BeliefAgent } from "@/components/belief-agent";
-import { PerpsTrading } from "@/components/perps-trading";
 import { PositionsView } from "@/components/positions-view";
 import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
@@ -39,7 +38,7 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "predictions" | "belief" | "perps" | "positions" | "canvas" | "news";
+type View = "home" | "predictions" | "belief" | "positions" | "canvas" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 
@@ -104,8 +103,8 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   // AI chat is one instance, opened from the header icon or the sidebar row.
   const [aiOpen, setAiOpen] = useState(false);
-  const { paperUsdc, perpBalance } = useBetifyPaper();
-  const paperTotalUsd = paperUsdc + perpBalance;
+  const { paperUsdc } = useBetifyPaper();
+  const paperTotalUsd = paperUsdc;
   const fmtUsdShort = (n: number) =>
     `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   const isTouchLayout = useTouchLayout();
@@ -162,7 +161,7 @@ export default function Home() {
           // sync would yank it back to a stale D1 value.
           if (
             (first || !viewTouchedRef.current) &&
-            (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "perps" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news")
+            (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news")
           ) setView(parsed.view);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
         }
@@ -326,7 +325,6 @@ export default function Home() {
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
     { id: "home", label: "Home", icon: <HugeIcon icon={Home01Icon} size={21} /> },
     { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
-    { id: "perps", label: "Perps", icon: <HugeIcon icon={BankIcon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={21} /> },
     { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
@@ -546,8 +544,6 @@ export default function Home() {
           <PredictionMarkets />
         ) : view === "belief" ? (
           <BeliefAgent onNavigate={(v) => setView(v)} />
-        ) : view === "perps" ? (
-          <PerpsTrading />
         ) : view === "positions" ? (
           <PositionsView onNavigate={(v) => setView(v)} />
         ) : view === "canvas" ? (

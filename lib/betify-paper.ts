@@ -4,15 +4,13 @@
  * Betify paper ledger — the FALLBACK while devnet SOL is
  * unavailable (faucet capped), so the demo still works. On-chain is
  * the default: Belief and Predictions place real devnet swaps when
- * the test wallet has SOL for fees. Two paper books, both per-device
+ * the test wallet has SOL for fees. One paper book, per-device
  * in localStorage:
  *
  *  - Prediction trades: paper mUSDC (starts at 1,000, the same amount
  *    the burner faucet hands out). A trade buys YES/NO outcome tokens
  *    at the market's live pm-AMM price; a winning resolved trade can
  *    be claimed for 1 mUSDC per token.
- *  - Perp positions: paper USD (starts at $10,000). Margin is locked
- *    on open, returned + P&L on close, lost on liquidation.
  *
  * Nothing here touches the chain. On-chain trades live in the
  * Predictions view (burner wallet) and are shown alongside these in
@@ -24,7 +22,6 @@ import { useCallback, useEffect, useState } from "react";
 const CHANGED_EVENT = "betify-paper-changed";
 
 export const PAPER_USDC_START = 1000;
-export const PERP_USD_START = 10000;
 
 export interface PaperPredictionTrade {
   id: string;
@@ -43,28 +40,8 @@ export interface PaperPredictionTrade {
   claimed?: boolean;
 }
 
-export interface PerpPosition {
-  id: string;
-  symbol: string; // SOL | BTC | ETH
-  name: string;
-  side: "long" | "short";
-  leverage: number;
-  /** Notional size in USD. */
-  sizeUsd: number;
-  /** Margin locked in USD (= size / leverage). */
-  marginUsd: number;
-  entryPrice: number;
-  openedAt: number;
-  status: "open" | "closed" | "liquidated";
-  closePrice?: number;
-  closePnlUsd?: number;
-  closeReason?: string;
-}
-
 const PREDICTIONS_KEY = "betify-paper-predictions";
 const PAPER_USDC_KEY = "betify-paper-usdc";
-const PERP_POSITIONS_KEY = "betify-perp-positions";
-const PERP_BALANCE_KEY = "betify-perp-balance";
 
 function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -151,124 +128,21 @@ export function claimPaperPredictionTrade(id: string): number {
   return winnings;
 }
 
-// ---- perps -----------------------------------------------------------
-
-export function loadPerpPositions(): PerpPosition[] {
-  const list = readJson<unknown[]>(PERP_POSITIONS_KEY, []);
-  if (!Array.isArray(list)) return [];
-  return list.filter(
-    (p): p is PerpPosition =>
-      typeof p === "object" &&
-      p !== null &&
-      typeof (p as PerpPosition).id === "string" &&
-      typeof (p as PerpPosition).symbol === "string" &&
-      ((p as PerpPosition).side === "long" || (p as PerpPosition).side === "short") &&
-      typeof (p as PerpPosition).sizeUsd === "number" &&
-      typeof (p as PerpPosition).marginUsd === "number" &&
-      typeof (p as PerpPosition).entryPrice === "number",
-  );
-}
-
-export function loadPerpBalance(): number {
-  const v = readJson<unknown>(PERP_BALANCE_KEY, PERP_USD_START);
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : PERP_USD_START;
-}
-
-/** Open a perp position. Locks the margin from the paper balance. Throws when too low. */
-export function openPerpPosition(pos: Omit<PerpPosition, "id" | "openedAt" | "status">): PerpPosition {
-  const balance = loadPerpBalance();
-  if (pos.marginUsd > balance) {
-    throw new Error(
-      `Not enough paper balance. Margin needed $${pos.marginUsd.toFixed(2)}, have $${balance.toFixed(2)}.`,
-    );
-  }
-  const full: PerpPosition = { ...pos, id: newId(), openedAt: Date.now(), status: "open" };
-  writeJson(PERP_POSITIONS_KEY, [full, ...loadPerpPositions()]);
-  writeJson(PERP_BALANCE_KEY, balance - pos.marginUsd);
-  return full;
-}
-
-function updatePerpPosition(id: string, patch: Partial<PerpPosition>) {
-  writeJson(
-    PERP_POSITIONS_KEY,
-    loadPerpPositions().map((p) => (p.id === id ? { ...p, ...patch } : p)),
-  );
-}
-
-/** Close at the mark price: margin back + P&L (can be negative). */
-export function closePerpPosition(id: string, markPrice: number): PerpPosition {
-  const pos = loadPerpPositions().find((p) => p.id === id);
-  if (!pos) throw new Error("Position not found.");
-  if (pos.status !== "open") throw new Error("Position is already closed.");
-  const pnl = perpPnlUsd(pos, markPrice);
-  updatePerpPosition(id, {
-    status: "closed",
-    closePrice: markPrice,
-    closePnlUsd: pnl,
-    closeReason: "Closed by user",
-  });
-  writeJson(PERP_BALANCE_KEY, loadPerpBalance() + pos.marginUsd + pnl);
-  return { ...pos, status: "closed", closePrice: markPrice, closePnlUsd: pnl, closeReason: "Closed by user" };
-}
-
-/** Liquidate: the whole margin is lost. */
-export function liquidatePerpPosition(id: string, markPrice: number): PerpPosition {
-  const pos = loadPerpPositions().find((p) => p.id === id);
-  if (!pos) throw new Error("Position not found.");
-  if (pos.status !== "open") return pos;
-  updatePerpPosition(id, {
-    status: "liquidated",
-    closePrice: markPrice,
-    closePnlUsd: -pos.marginUsd,
-    closeReason: "Liquidated",
-  });
-  // Margin was already deducted at open and is NOT returned.
-  return { ...pos, status: "liquidated", closePrice: markPrice, closePnlUsd: -pos.marginUsd, closeReason: "Liquidated" };
-}
-
-// ---- math (pure, shared by the Perps + Positions views) -------------
-
-/** Simplified liquidation price (no maintenance margin): long loses 1/leverage. */
-export function perpLiqPrice(side: "long" | "short", entry: number, leverage: number): number {
-  return side === "long" ? entry * (1 - 1 / leverage) : entry * (1 + 1 / leverage);
-}
-
-/** Unrealised P&L in USD at the mark price (notional * return). */
-export function perpPnlUsd(pos: Pick<PerpPosition, "side" | "sizeUsd" | "entryPrice">, mark: number): number {
-  const ret =
-    pos.side === "long"
-      ? (mark - pos.entryPrice) / pos.entryPrice
-      : (pos.entryPrice - mark) / pos.entryPrice;
-  return ret * pos.sizeUsd;
-}
-
-export function isLiquidated(pos: PerpPosition, mark: number): boolean {
-  if (pos.status !== "open") return false;
-  const liq = perpLiqPrice(pos.side, pos.entryPrice, pos.leverage);
-  return pos.side === "long" ? mark <= liq : mark >= liq;
-}
-
 // ---- hook ------------------------------------------------------------
 
 export interface BetifyPaperState {
   predTrades: PaperPredictionTrade[];
   paperUsdc: number;
-  perpPositions: PerpPosition[];
-  perpBalance: number;
   refresh: () => void;
 }
 
 export function useBetifyPaper(): BetifyPaperState {
   const [predTrades, setPredTrades] = useState<PaperPredictionTrade[]>([]);
   const [paperUsdc, setPaperUsdc] = useState<number>(PAPER_USDC_START);
-  const [perpPositions, setPerpPositions] = useState<PerpPosition[]>([]);
-  const [perpBalance, setPerpBalance] = useState<number>(PERP_USD_START);
 
   const refresh = useCallback(() => {
     setPredTrades(loadPaperPredictions());
     setPaperUsdc(loadPaperUsdc());
-    setPerpPositions(loadPerpPositions());
-    setPerpBalance(loadPerpBalance());
   }, []);
 
   useEffect(() => {
@@ -277,5 +151,5 @@ export function useBetifyPaper(): BetifyPaperState {
     return () => window.removeEventListener(CHANGED_EVENT, refresh);
   }, [refresh]);
 
-  return { predTrades, paperUsdc, perpPositions, perpBalance, refresh };
+  return { predTrades, paperUsdc, refresh };
 }

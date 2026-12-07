@@ -34,7 +34,9 @@ const SYSTEM_PROMPT =
 
 export async function gatekeepMarket(question: string): Promise<GatekeeperVerdict> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25_000);
+  // 60s, not 25s: the free router serves reasoning models and a
+  // 4000-token call took ~30s in testing.
+  const timer = setTimeout(() => controller.abort(), 60_000);
   try {
     const res = await fetch(KILO_URL, {
       method: "POST",
@@ -46,18 +48,33 @@ export async function gatekeepMarket(question: string): Promise<GatekeeperVerdic
           { role: "user", content: `Question: "${question}"\n\nApprove or reject?` },
         ],
         temperature: 0.2,
-        max_tokens: 200,
+        // 4000, not 1500: the free router serves reasoning models that
+        // spend the whole completion budget thinking (reasoning_tokens)
+        // and get cut off with finish_reason "length" before writing
+        // the verdict into `content`. 1500 was measured not enough —
+        // the model burned it all on reasoning. They need room to
+        // think AND answer.
+        max_tokens: 4000,
       }),
       signal: controller.signal,
     });
     if (!res.ok) return FALLBACK;
     const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
+      choices?: Array<{ message?: { content?: string | null; reasoning?: string | null } }>;
     };
-    const raw = data.choices?.[0]?.message?.content;
-    if (!raw || typeof raw !== "string") return FALLBACK;
+    const message = data.choices?.[0]?.message;
+    // Reasoning-model fallback: if `content` is empty, try the
+    // `reasoning` field — a verdict written there is still a verdict.
+    const raw = message?.content;
+    const text =
+      raw && typeof raw === "string" && raw.trim()
+        ? raw
+        : typeof message?.reasoning === "string" && message.reasoning.trim()
+          ? message.reasoning
+          : null;
+    if (!text) return FALLBACK;
     // Defensive parse: strip fences, then find the first JSON object.
-    const cleaned = raw.replace(/```json|```/g, "").trim();
+    const cleaned = text.replace(/```json|```/g, "").trim();
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (!match) return FALLBACK;
     const parsed = JSON.parse(match[0]) as {

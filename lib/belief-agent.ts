@@ -136,18 +136,35 @@ async function parseWithKilo(
           },
         ],
         temperature: 0.2,
-        max_tokens: 400,
+        // 1500, not 400: the free router serves reasoning models that
+        // spend the whole completion budget thinking (reasoning_tokens)
+        // and get cut off with finish_reason "length" before writing
+        // the parse into `content`. They need room to think AND answer.
+        max_tokens: 1500,
       }),
       signal: controller.signal,
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
+      choices?: Array<{ message?: { content?: string | null; reasoning?: string | null } }>;
     };
-    const raw = data.choices?.[0]?.message?.content;
-    if (!raw || typeof raw !== "string") return null;
-    const jsonText = raw.replace(/```json|```/g, "").trim();
-    const parsed = JSON.parse(jsonText) as {
+    const message = data.choices?.[0]?.message;
+    // Reasoning-model fallback: if `content` is empty, try the
+    // `reasoning` field — a parse written there is still a parse.
+    const raw = message?.content;
+    const text =
+      raw && typeof raw === "string" && raw.trim()
+        ? raw
+        : typeof message?.reasoning === "string" && message.reasoning.trim()
+          ? message.reasoning
+          : null;
+    if (!text) return null;
+    const jsonText = text.replace(/```json|```/g, "").trim();
+    // The reasoning trace may carry prose around the JSON — pull the
+    // first JSON object out instead of parsing the whole reply.
+    const jsonMatch = jsonText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+    const parsed = JSON.parse(jsonMatch[0]) as {
       marketIndex?: unknown;
       side?: unknown;
       confidence?: unknown;

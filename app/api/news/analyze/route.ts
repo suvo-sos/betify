@@ -1,27 +1,30 @@
 import { NextResponse } from "next/server";
-import { getAgent } from "@/lib/ai-agents";
 import { KILO_BASE_URL, isKiloModel, stripKiloPrefix } from "@/lib/ai-providers";
 
 type NewsIn = { title: string; link: string; publisher?: string; publishedAt?: number | null };
 
-export async function POST(req: Request) {
-  // News previews are written by the News Analyst agent.
-  const newsAgent = getAgent("news");
+// News previews are written with this fixed prompt (the old News
+// Analyst agent in lib/ai-agents.ts is gone — the assistant there is
+// prediction-only now, so this route keeps its own prompt).
+const NEWS_SYSTEM_PROMPT =
+  "You are a news summarizer. Summarize only what is provided: 1-2 factual sentences per item, note the publisher and date. Never invent facts beyond the articles provided. If the news is thin or unclear, say so. When asked to return JSON, return only valid JSON with no markdown fences.";
 
-  let body: { symbol?: string; items?: NewsIn[]; model?: string; apiKey?: string; kiloApiKey?: string } = {};
+export async function POST(req: Request) {
+
+  let body: { symbol?: string; items?: NewsIn[] } = {};
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }); }
 
-  const model = (typeof body.model === "string" && body.model.trim()) || process.env.OPENROUTER_MODEL || "openrouter/free";
+  // The model is fixed server-side (env override or the free default).
+  const model = process.env.OPENROUTER_MODEL || "openrouter/free";
   // Same provider routing as /api/ai: "kilo/..." ids go to Kilo Gateway.
+  // Keys come from Worker secrets only.
   const kilo = isKiloModel(model);
-  const apiKey = kilo
-    ? (typeof body.kiloApiKey === "string" && body.kiloApiKey.trim()) || process.env.KILO_API_KEY
-    : (typeof body.apiKey === "string" && body.apiKey.trim()) || process.env.OPENROUTER_API_KEY;
+  const apiKey = kilo ? process.env.KILO_API_KEY : process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
       {
         error: kilo
-          ? "Missing Kilo Gateway key. Save one in Settings > API, or set the KILO_API_KEY Worker secret."
+          ? "Missing KILO_API_KEY Worker secret."
           : "Missing OPENROUTER_API_KEY",
       },
       { status: 500 },
@@ -54,9 +57,9 @@ ${JSON.stringify(items.map((n) => ({ title: n.title, link: n.link, publisher: n.
       },
       body: JSON.stringify({
         model: kilo ? stripKiloPrefix(model) : model,
-        temperature: newsAgent.temperature,
+        temperature: 0.2,
         messages: [
-          { role: "system", content: newsAgent.systemPrompt },
+          { role: "system", content: NEWS_SYSTEM_PROMPT },
           { role: "user", content: prompt },
         ],
       }),

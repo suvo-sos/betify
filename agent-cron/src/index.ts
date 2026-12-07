@@ -232,7 +232,7 @@ async function resolveMarketWithAI(
     )
     .join("\n\n");
 
-  const { signal, clear } = withTimeout(25_000);
+  const { signal, clear } = withTimeout(60_000);
   const fail = (result: ResolverResult): ResolverResult => {
     emit({
       kind: "verdict",
@@ -258,15 +258,22 @@ async function resolveMarketWithAI(
           },
         ],
         temperature: 0.2,
-        max_tokens: 200,
+        max_tokens: 4000,
       }),
       signal,
     });
     if (!res.ok) return fail({ ...FALLBACK, sources });
     const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
+      choices?: Array<{
+        message?: { content?: string | null; reasoning?: string | null };
+      }>;
     };
-    const raw = data.choices?.[0]?.message?.content;
+    // kilo-auto/free routes to reasoning models: the verdict may sit in
+    // `reasoning` while `content` is empty (reasoning burns the budget).
+    const raw =
+      data.choices?.[0]?.message?.content ||
+      data.choices?.[0]?.message?.reasoning ||
+      null;
     if (!raw || typeof raw !== "string") return fail({ ...FALLBACK, sources });
     // Defensive parse: strip fences, then find the first JSON object.
     const cleaned = raw.replace(/```json|```/g, "").trim();

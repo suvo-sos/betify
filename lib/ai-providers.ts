@@ -3,9 +3,10 @@
 // via createOpenAI with a custom base URL.
 //
 // Kilo models are stored with a "kilo/" prefix (e.g.
-// "kilo/anthropic/claude-sonnet-4.5") so the model picker groups them
-// under Kilo and the route knows which provider to call. The prefix is
-// stripped before the model ID is sent to the gateway.
+// "kilo/anthropic/claude-sonnet-4.5") so the route knows which provider
+// to call. The prefix is stripped before the model ID is sent to the
+// gateway. The model is fixed server-side — there is no model picker
+// or API-key UI anywhere in the app.
 
 export const KILO_BASE_URL = "https://ai-gateway.kilo.ai/api/v1";
 export const KILO_PREFIX = "kilo/";
@@ -16,10 +17,4 @@ export function isKiloModel(model: string | null | undefined): boolean {
 
 export function stripKiloPrefix(model: string): string {
   return isKiloModel(model) ? model.slice(KILO_PREFIX.length) : model;
-}
-
-export type AiProviderId = "openrouter" | "kilo";
-
-export function modelProvider(model: string | null | undefined): AiProviderId {
-  return isKiloModel(model) ? "kilo" : "openrouter";
 }

@@ -33,11 +33,13 @@ export interface ResolverResult {
  * responses (the actual sources), and the final verdict.
  */
 export interface ResolverStep {
-  kind: "agent" | "tool" | "result" | "verdict";
+  kind: "agent" | "tool" | "result" | "verdict" | "check";
   text: string;
   tool?: string;
   query?: string;
   sources?: { title: string; url: string; snippet: string }[];
+  /** For "check" steps (Verifier checklist): whether the item passed. */
+  passed?: boolean;
 }
 
 export type ResolverStepCallback = (step: ResolverStep) => void;
@@ -171,7 +173,9 @@ export async function resolveMarketWithAI(
     .join("\n\n");
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25_000);
+  // 60s, not 25s: the free router serves reasoning models and a
+  // 4000-token call took ~30s in testing.
+  const timer = setTimeout(() => controller.abort(), 60_000);
   const fail = (result: ResolverResult): ResolverResult => {
     emit({
       kind: "verdict",
@@ -197,18 +201,33 @@ export async function resolveMarketWithAI(
           },
         ],
         temperature: 0.2,
-        max_tokens: 200,
+        // 4000, not 1500: the free router serves reasoning models that
+        // spend the whole completion budget thinking (reasoning_tokens)
+        // and get cut off with finish_reason "length" before writing
+        // the verdict into `content`. 1500 was measured not enough —
+        // the model burned it all on reasoning. They need room to
+        // think AND answer.
+        max_tokens: 4000,
       }),
       signal: controller.signal,
     });
     if (!res.ok) return fail({ ...FALLBACK, sources });
     const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
+      choices?: Array<{ message?: { content?: string | null; reasoning?: string | null } }>;
     };
-    const raw = data.choices?.[0]?.message?.content;
-    if (!raw || typeof raw !== "string") return fail({ ...FALLBACK, sources });
+    const message = data.choices?.[0]?.message;
+    // Reasoning-model fallback: if `content` is empty, try the
+    // `reasoning` field — a verdict written there is still a verdict.
+    const raw = message?.content;
+    const text =
+      raw && typeof raw === "string" && raw.trim()
+        ? raw
+        : typeof message?.reasoning === "string" && message.reasoning.trim()
+          ? message.reasoning
+          : null;
+    if (!text) return fail({ ...FALLBACK, sources });
     // Defensive parse: strip fences, then find the first JSON object.
-    const cleaned = raw.replace(/```json|```/g, "").trim();
+    const cleaned = text.replace(/```json|```/g, "").trim();
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (!match) return fail({ ...FALLBACK, sources });
     const parsed = JSON.parse(match[0]) as {

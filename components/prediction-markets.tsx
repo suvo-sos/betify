@@ -5,6 +5,7 @@ import { Loader2Icon } from "lucide-react";
 import { PublicKey } from "@solana/web3.js";
 import { decodeName, solscanTxUrl } from "@pm-amm/sdk";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -243,9 +244,10 @@ export function PredictionMarkets({
 
   // Create dialog — the user proposes a market: question, exact start
   // and end times (to the second), resolution criteria + source. The
-  // Verify button runs the Verifier agent; approved markets list as
-  // Upcoming. The on-chain create (price + liquidity + SOL) happens
-  // later, at the Open step in the Upcoming section.
+  // Verify button runs the Verifier agent's 10-step check; an
+  // approved market lists as Upcoming only when the user taps the
+  // Create Button. The on-chain create (price + liquidity + SOL)
+  // happens later, at the Open step in the Upcoming section.
   const [createOpen, setCreateOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [startAt, setStartAt] = useState("");
@@ -258,6 +260,11 @@ export function PredictionMarkets({
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifySteps, setVerifySteps] = useState<ResolverStep[]>([]);
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
+  // Create Button: the approved market is listed as Upcoming ONLY
+  // when the user taps Create. True once it is listed; true while
+  // the POST is in flight.
+  const [verifyListed, setVerifyListed] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
 
   // Open dialog — an approved Upcoming market, opened on-chain by its
   // creator at/after the start time. Price + liquidity are on-chain
@@ -378,6 +385,10 @@ export function PredictionMarkets({
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
   const [query, setQuery] = useState("");
+
+  // Which list the tab group shows. Only the selected tab's list
+  // renders — Live, Upcoming, or Ended.
+  const [listTab, setListTab] = useState<"live" | "upcoming" | "ended">("live");
 
   // Last time the displayed markets were recorded in D1 (POST
   // /api/markets/seen). Throttle: at most once per 60s per session,
@@ -592,6 +603,25 @@ export function PredictionMarkets({
     return markets.filter((m) => m.name.toLowerCase().includes(q));
   }, [markets, query]);
 
+  // Search within the upcoming / ended lists, same as live.
+  const filteredUpcoming = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return upcoming;
+    return upcoming.filter((row) => row.question.toLowerCase().includes(q));
+  }, [upcoming, query]);
+
+  const filteredEnded = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return recentEnded;
+    return recentEnded.filter((row) => row.question.toLowerCase().includes(q));
+  }, [recentEnded, query]);
+
+  const filteredEndedSeen = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return endedSeen;
+    return endedSeen.filter((entry) => entry.question.toLowerCase().includes(q));
+  }, [endedSeen, query]);
+
   // ---- trade quote (exact, via the pm-AMM helpers — never hand-rolled) ----
   const amountRaw = useMemo(() => {
     const n = parseFloat(tradeAmount);
@@ -681,13 +711,15 @@ export function PredictionMarkets({
   }
 
   /**
-   * Verify + list: runs the Verifier agent on the proposed market.
-   * Needs NO SOL — it is an AI check plus a DB write, never a chain
-   * transaction. Approved → saved in D1 as status='upcoming' and
-   * listed in the Upcoming section. Rejected → recorded as
-   * status='rejected' with the reason, and never listed.
+   * Verify only: runs the Verifier agent's 10-step check on the
+   * proposed market. Needs NO SOL — it is an AI check, never a chain
+   * transaction. Approved → the dialog shows a Create Button; the
+   * market is listed as Upcoming ONLY when the user taps it (see
+   * createVerifiedMarket). Rejected → recorded as status='rejected'
+   * with the reason, never listed, and creating stops (no Create
+   * Button).
    */
-  async function verifyAndList() {
+  async function verifyMarket() {
     const name = question.trim();
     const criteria = resolutionCriteria.trim();
     const source = resolutionSource.trim();
@@ -723,6 +755,7 @@ export function PredictionMarkets({
     }
     setCreateError(null);
     setVerifyResult(null);
+    setVerifyListed(false);
     setVerifySteps([]);
     setVerifyBusy(true);
     try {
@@ -741,49 +774,84 @@ export function PredictionMarkets({
       if (result.error) {
         return;
       }
-      // Record the verdict in D1: the approved market lists as
-      // Upcoming, the rejected one is kept as a record and never
-      // lists. AWAITED, not fire-and-forget — if the write fails the
-      // market is NOT listed, so the UI must say so instead of
-      // promising "listed as Upcoming" for a row that does not exist.
-      const prefix = result.approved ? "upcoming" : "rejected";
-      const marketId = `${prefix}-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
-      try {
-        const recordRes = await fetch("/api/markets", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            marketId,
-            question: name,
-            creator: burnerPublicKey.toBase58(),
-            startAt: startMs,
-            expiresAt: endMs,
-            resolutionCriteria: criteria,
-            resolutionSource: source,
-            verifierApproved: result.approved,
-            verifierReason: result.reason,
-            status: result.approved ? "upcoming" : "rejected",
-          }),
-        });
-        if (!recordRes.ok) throw new Error(`record ${recordRes.status}`);
-      } catch (e) {
-        console.error("record verify result failed", e);
-        if (result.approved) {
-          // Clear the verdict too: the green "listed as Upcoming"
-          // line must not show next to the error, and the Verify
-          // button must stay usable for the retry.
-          setVerifyResult(null);
-          setCreateError(
-            "Verifier approved this market, but saving it failed — check your connection and tap Verify again.",
-          );
-          return;
+      // Approved → NO auto-list. The user taps Create to list it.
+      // Rejected → recorded as status='rejected' (audit record, never
+      // listed) and creating stops.
+      if (!result.approved) {
+        const marketId = `rejected-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
+        try {
+          await fetch("/api/markets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              marketId,
+              question: name,
+              creator: burnerPublicKey.toBase58(),
+              startAt: startMs,
+              expiresAt: endMs,
+              resolutionCriteria: criteria,
+              resolutionSource: source,
+              verifierApproved: false,
+              verifierReason: result.reason,
+              status: "rejected",
+            }),
+          });
+        } catch (e) {
+          console.error("record verify rejection failed", e);
         }
-      }
-      if (result.approved) {
-        await loadUpcoming();
       }
     } finally {
       setVerifyBusy(false);
+    }
+  }
+
+  /**
+   * Create the verified market: lists the approved market as
+   * Upcoming in D1. Only reachable after the Verifier approved all
+   * 10 checks (the Create Button only renders then). The on-chain
+   * Open step at start time is unchanged.
+   */
+  async function createVerifiedMarket() {
+    if (!verifyResult?.approved || verifyListed || createBusy) return;
+    const name = question.trim();
+    const criteria = resolutionCriteria.trim();
+    const source = resolutionSource.trim();
+    const startMs = parseLocalInput(startAt);
+    const endMs = parseLocalInput(endAt);
+    if (!burnerPublicKey) {
+      setCreateError("Setting up test wallet… try again in a moment.");
+      return;
+    }
+    setCreateError(null);
+    setCreateBusy(true);
+    try {
+      const marketId = `upcoming-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
+      const recordRes = await fetch("/api/markets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketId,
+          question: name,
+          creator: burnerPublicKey.toBase58(),
+          startAt: startMs,
+          expiresAt: endMs,
+          resolutionCriteria: criteria,
+          resolutionSource: source,
+          verifierApproved: true,
+          verifierReason: verifyResult.reason,
+          status: "upcoming",
+        }),
+      });
+      if (!recordRes.ok) throw new Error(`record ${recordRes.status}`);
+      setVerifyListed(true);
+      await loadUpcoming();
+    } catch (e) {
+      console.error("create verified market failed", e);
+      setCreateError(
+        "Saving this market failed — check your connection and tap Create again.",
+      );
+    } finally {
+      setCreateBusy(false);
     }
   }
 
@@ -796,6 +864,8 @@ export function PredictionMarkets({
     setEndAt(toLocalInput(end));
     setVerifySteps([]);
     setVerifyResult(null);
+    setVerifyListed(false);
+    setCreateBusy(false);
     setCreateError(null);
     setCreateOpen(true);
   }
@@ -1474,351 +1544,390 @@ export function PredictionMarkets({
           </Card>
         )}
 
-        {/* Upcoming — markets the Verify agent approved. Listed but
-            not on-chain yet, not tradeable. The creator opens the
-            market on-chain at/after the start time. Always rendered,
-            even with no rows: the section only appeared once a market
-            was approved, so users could not find it at all. */}
-        <div className="mb-5">
-          <div className="mb-2 flex items-center gap-2 px-1">
-            <h2 className="flex-1 text-base font-bold">Upcoming</h2>
-            {upcoming.length > 0 ? (
-              <Badge variant="secondary">{upcoming.length}</Badge>
-            ) : null}
-          </div>
-          {upcoming.length === 0 ? (
-            <p className="px-1 text-sm text-muted-foreground">
-              No upcoming markets yet — verify a market to list one here.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {upcoming.map((row) => {
-                const isOwn =
-                  burnerPublicKey !== null && row.creator === burnerPublicKey.toBase58();
-                const startMs = row.startTime ?? row.createdAt;
-                const startsInSecs = Math.max(0, Math.floor((startMs - nowMs) / 1000));
-                const canOpen = startMs <= nowMs;
-                return (
-                  <Card key={row.marketId} className="py-0">
-                    <CardContent className="px-4 py-3.5">
-                      <div className="mb-1.5 flex items-start justify-between gap-2">
-                        <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
-                          {row.question}
-                        </span>
-                        <Badge variant="outline">Upcoming</Badge>
-                      </div>
-                      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
-                          <HugeIcon icon={Clock01Icon} size={13} />
-                          {canOpen
-                            ? "Starts now"
-                            : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
-                        </span>
-                        <span>Starts {new Date(startMs).toLocaleString()}</span>
-                        <span>Ends {new Date(row.expiresAt).toLocaleString()}</span>
-                      </div>
-                      {row.resolutionSource ? (
-                        <p className="mb-2 truncate text-xs text-muted-foreground">
-                          Decided by {row.resolutionSource}
-                        </p>
-                      ) : null}
-                      {isOwn ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={!canOpen || openBusy}
-                          onClick={() => {
-                            setOpenRow(row);
-                            setOpenError(null);
-                            setOpenSig(null);
-                          }}
-                        >
-                          {canOpen
-                            ? "Open market"
-                            : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
-                        </Button>
-                      ) : null}
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
+        {/* Tab group + Create — one connected Live / Upcoming /
+            Ended group, with the Create button on its right. The
+            group takes the free width and Create never shrinks, so
+            the row fits a phone. */}
+        <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
+          <ButtonGroup className="min-w-0 flex-1">
+            <Button
+              type="button"
+              variant={listTab === "live" ? "default" : "outline"}
+              size="sm"
+              className="h-8 flex-1"
+              aria-pressed={listTab === "live"}
+              onClick={() => setListTab("live")}
+            >
+              Live
+            </Button>
+            <Button
+              type="button"
+              variant={listTab === "upcoming" ? "default" : "outline"}
+              size="sm"
+              className="h-8 flex-1"
+              aria-pressed={listTab === "upcoming"}
+              onClick={() => setListTab("upcoming")}
+            >
+              Upcoming
+            </Button>
+            <Button
+              type="button"
+              variant={listTab === "ended" ? "default" : "outline"}
+              size="sm"
+              className="h-8 flex-1"
+              aria-pressed={listTab === "ended"}
+              onClick={() => setListTab("ended")}
+            >
+              Ended
+            </Button>
+          </ButtonGroup>
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 shrink-0 rounded-full"
+            onClick={() => openCreateDialog()}
+          >
+            <HugeIcon icon={PlusSignIcon} size={14} />
+            Create
+          </Button>
         </div>
 
-        {/* Header row — the count badge lives IN the row, in normal
-            flow, so it can never cover the search input below. Title
-            truncates, badge + buttons never shrink. */}
-        <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
-          <h2 className="min-w-0 flex-1 truncate text-base font-bold">Live markets</h2>
-          <Badge variant="secondary" className="shrink-0 tabular-nums">
-            {markets.length}
-          </Badge>
+        {/* Search + Refresh — Refresh reloads whichever tab is
+            active (live discovery, upcoming, or ended). */}
+        <div className="mb-3 flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <HugeIcon
+              icon={Search01Icon}
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search markets…"
+              aria-label="Search markets"
+              className="h-11 rounded-full pl-9"
+            />
+          </div>
           <Button
             type="button"
             variant="outline"
-            size="icon-sm"
-            className="shrink-0"
+            size="icon"
+            className="h-11 w-11 shrink-0 rounded-full"
             aria-label="Refresh markets"
-            onClick={() => void discoverAll(true)}
-            disabled={refreshing}
+            onClick={() => {
+              if (listTab === "upcoming") void loadUpcoming();
+              else if (listTab === "ended") void loadRecentEnded();
+              else void discoverAll(true);
+            }}
+            disabled={refreshing && listTab === "live"}
           >
-            {refreshing ? (
+            {refreshing && listTab === "live" ? (
               <Loader2Icon className="size-4 animate-spin" />
             ) : (
-              <HugeIcon icon={RefreshIcon} size={14} />
+              <HugeIcon icon={RefreshIcon} size={16} />
             )}
           </Button>
-          <Button type="button" size="sm" className="shrink-0" onClick={() => openCreateDialog()}>
-            <HugeIcon icon={PlusSignIcon} size={14} />
-            Create market
-          </Button>
         </div>
-
-        <div className="relative mb-3">
-          <HugeIcon
-            icon={Search01Icon}
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search markets…"
-            aria-label="Search markets"
-            className="h-11 rounded-full pl-9"
-          />
-        </div>
-        {loading ? (
-          <p className="px-1 text-sm text-muted-foreground">Loading devnet markets…</p>
-        ) : loadError ? (
-          <Card className="py-0">
-            <CardContent className="px-4 py-3.5 text-sm text-destructive">
-              Couldn&apos;t load markets: {loadError}
-            </CardContent>
-          </Card>
-        ) : markets.length === 0 ? (
-          <Card className="py-0">
-            <CardContent className="px-4 py-3.5 text-sm text-muted-foreground">
-              No live markets on devnet right now — create the first one.
-            </CardContent>
-          </Card>
-        ) : filteredMarkets.length === 0 ? (
-          <p className="px-1 text-sm text-muted-foreground">
-            No markets match “{query.trim()}”.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {filteredMarkets.map((m) => {
-              const yesPct = Math.round(m.state.price * 100);
-              const noPct = 100 - yesPct;
-              const pinned = boardPlaced.some((p) => p.pda === m.pda.toBase58());
-              return (
-                <Card key={m.pda.toBase58()} id={`market-${m.pda.toBase58()}`} className="py-0">
-                  <CardContent className="px-4 py-3.5">
-                    <div className="mb-2 flex items-start justify-between gap-2">
-                      <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
-                        {m.name}
-                      </span>
-                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                        <HugeIcon icon={Clock01Icon} size={13} />
-                        {liveTimeLeft(m, nowMs)}
-                      </span>
-                    </div>
-                    <div className="mb-2 flex gap-2">
-                      <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-2 text-center text-sm text-emerald-600">
-                        <span className="font-medium">YES</span>{" "}
-                        <span className="font-bold tabular-nums">{yesPct}%</span>
-                      </span>
-                      <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-2 text-center text-sm text-red-500">
-                        <span className="font-medium">NO</span>{" "}
-                        <span className="font-bold tabular-nums">{noPct}%</span>
-                      </span>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        className="h-9 flex-1"
-                        onClick={() => {
-                          setSelected(m);
-                          setTradeSide("yes");
-                          setTradeAmount("5");
-                          setTradeError(null);
-                          setTradeSig(null);
-                          setPaperPlaced(null);
-                        }}
-                      >
-                        Trade
-                        <HugeIcon icon={ArrowUpRight01Icon} size={15} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant={pinned ? "default" : "outline"}
-                        size="icon"
-                        className="h-9 w-9 shrink-0"
-                        aria-label={pinned ? `Unpin ${m.name} from board` : `Pin ${m.name} to board`}
-                        title={pinned ? "Pinned to board — tap to unpin" : "Pin to board"}
-                        onClick={() =>
-                          setBoardPlaced(
-                            toggleBoardPin(
-                              boardPlaced,
-                              { pda: m.pda.toBase58(), name: m.name },
-                              isTouchLayout,
-                            ),
-                          )
-                        }
-                      >
-                        <HugeIcon icon={Pin02Icon} size={16} />
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-
-        {updatedAt ? (
-          <p className="mt-3 px-1 text-xs text-muted-foreground">
-            {`Updated ${new Date(updatedAt).toLocaleTimeString()} · prices refresh every 20s`}
-          </p>
-        ) : null}
-
-        {/* Recently ended — ended markets from D1 (own markets), plus
-            live markets this user watched that have since expired. */}
-        <Separator className="my-4" />
-        <h2 className="mb-2 px-1 text-base font-bold">Recently ended</h2>
-        {recentEnded.length === 0 && endedSeen.length === 0 ? (
-          <p className="px-1 text-sm text-muted-foreground">No markets have ended yet.</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {recentEnded.map((row) => {
-              const pda = row.marketId;
-              const isOwn = burnerPublicKey != null && row.creator === burnerPublicKey.toBase58();
-              const ended = new Date(row.expiresAt).toLocaleString(undefined, {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              });
-              // The agent waits 5 minutes after expiry before it runs.
-              // While inside that window, show the countdown instead of
-              // "Waiting for AI to decide".
-              const waitMs = row.expiresAt + RESOLVE_DELAY_MS - nowMs;
-              const waitMin = Math.max(1, Math.ceil(waitMs / 60000));
-              // The run to show for this row: the live run from this
-              // session if there is one, else the saved run from D1.
-              const liveSteps = runSteps[pda] ?? [];
-              const savedSteps = parseRunTrace(row.runTrace);
-              const stepsToShow =
-                liveSteps.length > 0 ? liveSteps : savedSteps;
-              const showRun =
-                runOpen[pda] === true &&
-                stepsToShow !== null &&
-                stepsToShow.length > 0;
-              return (
-                <Card key={pda} className="py-0">
-                  <CardContent className="px-4 py-3.5">
-                    <div className="mb-1.5 flex items-start justify-between gap-2">
-                      <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-                        {row.question}
-                      </span>
-                      {row.resolved ? (
-                        <Badge
-                          variant={
-                            row.verdict === "yes" ? "default" : "secondary"
-                          }
-                        >
-                          {row.verdict === "yes"
-                            ? "YES won"
-                            : row.verdict === "no"
-                              ? "NO won"
-                              : row.verdict === "cancel"
-                                ? "Suspended"
-                                : "Resolved"}
-                        </Badge>
-                      ) : waitMs > 0 ? (
-                        <Badge variant="outline">
-                          {`AI will decide in ${waitMin} min`}
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline">Waiting for AI to decide</Badge>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-                        <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
-                        {`Ended ${ended}`}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {stepsToShow !== null && stepsToShow.length > 0 ? (
+        {listTab === "live" ? (
+          <>
+            {loading ? (
+              <p className="px-1 text-sm text-muted-foreground">Loading devnet markets…</p>
+            ) : loadError ? (
+              <Card className="py-0">
+                <CardContent className="px-4 py-3.5 text-sm text-destructive">
+                  Couldn&apos;t load markets: {loadError}
+                </CardContent>
+              </Card>
+            ) : markets.length === 0 ? (
+              <Card className="py-0">
+                <CardContent className="px-4 py-3.5 text-sm text-muted-foreground">
+                  No live markets on devnet right now — create the first one.
+                </CardContent>
+              </Card>
+            ) : filteredMarkets.length === 0 ? (
+              <p className="px-1 text-sm text-muted-foreground">
+                No markets match “{query.trim()}”.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {filteredMarkets.map((m) => {
+                  const yesPct = Math.round(m.state.price * 100);
+                  const noPct = 100 - yesPct;
+                  const pinned = boardPlaced.some((p) => p.pda === m.pda.toBase58());
+                  return (
+                    <Card key={m.pda.toBase58()} id={`market-${m.pda.toBase58()}`} className="py-0">
+                      <CardContent className="px-4 py-3.5">
+                        <div className="mb-2 flex items-start justify-between gap-2">
+                          <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
+                            {m.name}
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                            <HugeIcon icon={Clock01Icon} size={13} />
+                            {liveTimeLeft(m, nowMs)}
+                          </span>
+                        </div>
+                        <div className="mb-2 flex gap-2">
+                          <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-2 text-center text-sm text-emerald-600">
+                            <span className="font-medium">YES</span>{" "}
+                            <span className="font-bold tabular-nums">{yesPct}%</span>
+                          </span>
+                          <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-2 text-center text-sm text-red-500">
+                            <span className="font-medium">NO</span>{" "}
+                            <span className="font-bold tabular-nums">{noPct}%</span>
+                          </span>
+                        </div>
+                        <div className="flex gap-2">
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-8"
+                            className="h-9 flex-1"
+                            onClick={() => {
+                              setSelected(m);
+                              setTradeSide("yes");
+                              setTradeAmount("5");
+                              setTradeError(null);
+                              setTradeSig(null);
+                              setPaperPlaced(null);
+                            }}
+                          >
+                            Trade
+                            <HugeIcon icon={ArrowUpRight01Icon} size={15} />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={pinned ? "default" : "outline"}
+                            size="icon"
+                            className="h-9 w-9 shrink-0"
+                            aria-label={pinned ? `Unpin ${m.name} from board` : `Pin ${m.name} to board`}
+                            title={pinned ? "Pinned to board — tap to unpin" : "Pin to board"}
                             onClick={() =>
-                              setRunOpen((prev) => ({ ...prev, [pda]: !prev[pda] }))
+                              setBoardPlaced(
+                                toggleBoardPin(
+                                  boardPlaced,
+                                  { pda: m.pda.toBase58(), name: m.name },
+                                  isTouchLayout,
+                                ),
+                              )
                             }
                           >
-                            {showRun ? "Hide agent run" : "View agent run"}
+                            <HugeIcon icon={Pin02Icon} size={16} />
                           </Button>
-                        ) : null}
-                        {!row.resolved && isOwn ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="h-8"
-                            disabled={aiResolving === pda}
-                            onClick={() => void aiResolveDbRow(row)}
-                          >
-                            {aiResolving === pda ? (
-                              <Loader2Icon className="size-4 animate-spin" />
-                            ) : null}
-                            {aiResolving === pda ? "AI is deciding…" : "AI Resolve"}
-                          </Button>
-                        ) : null}
-                      </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+
+            {updatedAt ? (
+              <p className="mt-3 px-1 text-xs text-muted-foreground">
+                {`Updated ${new Date(updatedAt).toLocaleTimeString()} · prices refresh every 20s`}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Upcoming tab — markets the Verify agent approved. Listed
+            but not on-chain yet, not tradeable. The creator opens the
+            market on-chain at/after the start time. No empty state:
+            when nothing is upcoming the tab is simply empty. */}
+        {listTab === "upcoming" && filteredUpcoming.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            {filteredUpcoming.map((row) => {
+              const isOwn =
+                burnerPublicKey !== null && row.creator === burnerPublicKey.toBase58();
+              const startMs = row.startTime ?? row.createdAt;
+              const startsInSecs = Math.max(0, Math.floor((startMs - nowMs) / 1000));
+              const canOpen = startMs <= nowMs;
+              return (
+                <Card key={row.marketId} className="py-0">
+                  <CardContent className="px-4 py-3.5">
+                    <div className="mb-1.5 flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
+                        {row.question}
+                      </span>
+                      <Badge variant="outline">Upcoming</Badge>
                     </div>
-                    {showRun && stepsToShow ? (
-                      <ResolverRun steps={stepsToShow} running={runActive === pda} />
+                    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                        <HugeIcon icon={Clock01Icon} size={13} />
+                        {canOpen
+                          ? "Starts now"
+                          : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
+                      </span>
+                      <span>Starts {new Date(startMs).toLocaleString()}</span>
+                      <span>Ends {new Date(row.expiresAt).toLocaleString()}</span>
+                    </div>
+                    {row.resolutionSource ? (
+                      <p className="mb-2 truncate text-xs text-muted-foreground">
+                        Decided by {row.resolutionSource}
+                      </p>
+                    ) : null}
+                    {isOwn ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!canOpen || openBusy}
+                        onClick={() => {
+                          setOpenRow(row);
+                          setOpenError(null);
+                          setOpenSig(null);
+                        }}
+                      >
+                        {canOpen
+                          ? "Open market"
+                          : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
+                      </Button>
                     ) : null}
                   </CardContent>
                 </Card>
               );
             })}
-            {/* Watched markets that expired — no verdict here (only the
-                creator's agent can resolve), and no AI Resolve button
-                (only the creator can settle on-chain). Same card style
-                as the D1 rows, plain "Ended" badge. */}
-            {endedSeen.map((entry) => {
-              const ended = new Date(entry.expiresAtMs).toLocaleString(undefined, {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              });
-              return (
-                <Card key={entry.marketId} className="py-0">
-                  <CardContent className="px-4 py-3.5">
-                    <div className="mb-1.5 flex items-start justify-between gap-2">
-                      <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-                        {entry.question}
-                      </span>
-                      <Badge variant="outline">Ended</Badge>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-                        <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
-                        {`Ended ${ended}`}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
           </div>
-        )}
+        ) : null}
+
+        {/* Ended tab — ended markets from D1 (own markets), plus
+            live markets this user watched that have since expired. */}
+        {listTab === "ended" ? (
+          <>
+            {filteredEnded.length === 0 && filteredEndedSeen.length === 0 ? (
+              <p className="px-1 text-sm text-muted-foreground">
+                {query.trim()
+                  ? `No ended markets match “${query.trim()}”.`
+                  : "No markets have ended yet."}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {filteredEnded.map((row) => {
+                  const pda = row.marketId;
+                  const isOwn = burnerPublicKey != null && row.creator === burnerPublicKey.toBase58();
+                  const ended = new Date(row.expiresAt).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  });
+                  // The agent waits 5 minutes after expiry before it runs.
+                  // While inside that window, show the countdown instead of
+                  // "Waiting for AI to decide".
+                  const waitMs = row.expiresAt + RESOLVE_DELAY_MS - nowMs;
+                  const waitMin = Math.max(1, Math.ceil(waitMs / 60000));
+                  // The run to show for this row: the live run from this
+                  // session if there is one, else the saved run from D1.
+                  const liveSteps = runSteps[pda] ?? [];
+                  const savedSteps = parseRunTrace(row.runTrace);
+                  const stepsToShow =
+                    liveSteps.length > 0 ? liveSteps : savedSteps;
+                  const showRun =
+                    runOpen[pda] === true &&
+                    stepsToShow !== null &&
+                    stepsToShow.length > 0;
+                  return (
+                    <Card key={pda} className="py-0">
+                      <CardContent className="px-4 py-3.5">
+                        <div className="mb-1.5 flex items-start justify-between gap-2">
+                          <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                            {row.question}
+                          </span>
+                          {row.resolved ? (
+                            <Badge
+                              variant={
+                                row.verdict === "yes" ? "default" : "secondary"
+                              }
+                            >
+                              {row.verdict === "yes"
+                                ? "YES won"
+                                : row.verdict === "no"
+                                  ? "NO won"
+                                  : row.verdict === "cancel"
+                                    ? "Suspended"
+                                    : "Resolved"}
+                            </Badge>
+                          ) : waitMs > 0 ? (
+                            <Badge variant="outline">
+                              {`AI will decide in ${waitMin} min`}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline">Waiting for AI to decide</Badge>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+                            <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                            {`Ended ${ended}`}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {stepsToShow !== null && stepsToShow.length > 0 ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8"
+                                onClick={() =>
+                                  setRunOpen((prev) => ({ ...prev, [pda]: !prev[pda] }))
+                                }
+                              >
+                                {showRun ? "Hide agent run" : "View agent run"}
+                              </Button>
+                            ) : null}
+                            {!row.resolved && isOwn ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-8"
+                                disabled={aiResolving === pda}
+                                onClick={() => void aiResolveDbRow(row)}
+                              >
+                                {aiResolving === pda ? (
+                                  <Loader2Icon className="size-4 animate-spin" />
+                                ) : null}
+                                {aiResolving === pda ? "AI is deciding…" : "AI Resolve"}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                        {showRun && stepsToShow ? (
+                          <ResolverRun steps={stepsToShow} running={runActive === pda} />
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+                {/* Watched markets that expired — no verdict here (only the
+                    creator's agent can resolve), and no AI Resolve button
+                    (only the creator can settle on-chain). Same card style
+                    as the D1 rows, plain "Ended" badge. */}
+                {filteredEndedSeen.map((entry) => {
+                  const ended = new Date(entry.expiresAtMs).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  });
+                  return (
+                    <Card key={entry.marketId} className="py-0">
+                      <CardContent className="px-4 py-3.5">
+                        <div className="mb-1.5 flex items-start justify-between gap-2">
+                          <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                            {entry.question}
+                          </span>
+                          <Badge variant="outline">Ended</Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+                            <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                            {`Ended ${ended}`}
+                          </span>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        ) : null}
 
         {/* Positions */}
         <Separator className="my-4" />
@@ -2339,9 +2448,10 @@ export function PredictionMarkets({
             <DialogHeader>
               <DialogTitle>Create a market</DialogTitle>
               <DialogDescription>
-                Propose a YES/NO market. The Verify agent checks it
-                against the web — approved markets list as Upcoming,
-                then you open them on-chain when they start.
+                Propose a YES/NO market. The Verify agent runs a
+                10-step check against the web — if every step passes,
+                tap Create to list it as Upcoming, then open it
+                on-chain when it starts.
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-3">
@@ -2353,7 +2463,10 @@ export function PredictionMarkets({
                   value={question}
                   onChange={(e) => {
                     setQuestion(e.target.value);
+                    // Editing the inputs invalidates the old verdict
+                    // (the approval was for the previous values).
                     setVerifyResult(null);
+                    setVerifyListed(false);
                   }}
                   placeholder="Will SOL be above $70 by Friday?"
                   maxLength={64}
@@ -2368,7 +2481,11 @@ export function PredictionMarkets({
                     type="datetime-local"
                     step="1"
                     value={startAt}
-                    onChange={(e) => setStartAt(e.target.value)}
+                    onChange={(e) => {
+                      setStartAt(e.target.value);
+                      setVerifyResult(null);
+                      setVerifyListed(false);
+                    }}
                   />
                 </div>
                 <div>
@@ -2379,7 +2496,11 @@ export function PredictionMarkets({
                     type="datetime-local"
                     step="1"
                     value={endAt}
-                    onChange={(e) => setEndAt(e.target.value)}
+                    onChange={(e) => {
+                      setEndAt(e.target.value);
+                      setVerifyResult(null);
+                      setVerifyListed(false);
+                    }}
                   />
                 </div>
               </div>
@@ -2389,7 +2510,11 @@ export function PredictionMarkets({
                 </label>
                 <Textarea
                   value={resolutionCriteria}
-                  onChange={(e) => setResolutionCriteria(e.target.value)}
+                  onChange={(e) => {
+                    setResolutionCriteria(e.target.value);
+                    setVerifyResult(null);
+                    setVerifyListed(false);
+                  }}
                   placeholder="What exactly makes this YES? e.g. The Fed announces a rate increase on Dec 9, 2026."
                   maxLength={500}
                   rows={2}
@@ -2401,7 +2526,11 @@ export function PredictionMarkets({
                 </label>
                 <Input
                   value={resolutionSource}
-                  onChange={(e) => setResolutionSource(e.target.value)}
+                  onChange={(e) => {
+                    setResolutionSource(e.target.value);
+                    setVerifyResult(null);
+                    setVerifyListed(false);
+                  }}
                   placeholder="e.g. reuters.com or federalreserve.gov"
                   maxLength={200}
                 />
@@ -2420,9 +2549,15 @@ export function PredictionMarkets({
                   Verifier rejected this market: {verifyResult.reason}
                 </p>
               ) : null}
-              {verifyResult && verifyResult.approved ? (
+              {verifyResult && verifyResult.approved && !verifyListed ? (
                 <p className="text-sm text-emerald-600">
-                  Approved — listed as Upcoming. Open it on-chain when it starts.
+                  Approved — all 10 checks passed. Tap Create below to
+                  list this market as Upcoming.
+                </p>
+              ) : null}
+              {verifyListed ? (
+                <p className="text-sm text-emerald-600">
+                  Listed as Upcoming. Open it on-chain when it starts.
                 </p>
               ) : null}
               <ResolverRun steps={verifySteps} running={verifyBusy} title="Verifier agent run" />
@@ -2430,17 +2565,34 @@ export function PredictionMarkets({
                 type="button"
                 className="h-11"
                 disabled={!burnerPublicKey || verifyBusy || verifyResult?.approved === true}
-                onClick={() => void verifyAndList()}
+                onClick={() => void verifyMarket()}
               >
                 {verifyBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
                 {verifyBusy
                   ? "Verifier is checking…"
-                  : verifyResult?.approved
-                    ? "Approved — listed as Upcoming"
-                    : !burnerPublicKey
-                      ? "Setting up test wallet…"
-                      : "Verify market"}
+                  : verifyListed
+                    ? "Listed as Upcoming"
+                    : verifyResult?.approved
+                      ? "Approved — tap Create below"
+                      : !burnerPublicKey
+                        ? "Setting up test wallet…"
+                        : "Verify market"}
               </Button>
+              {verifyResult && verifyResult.approved && !verifyListed ? (
+                <Button
+                  type="button"
+                  className="h-11"
+                  disabled={createBusy}
+                  onClick={() => void createVerifiedMarket()}
+                >
+                  {createBusy ? (
+                    <Loader2Icon className="size-4 animate-spin" />
+                  ) : (
+                    <HugeIcon icon={PlusSignIcon} size={16} />
+                  )}
+                  {createBusy ? "Creating market…" : "Create market"}
+                </Button>
+              ) : null}
             </div>
           </DialogContent>
         </Dialog>

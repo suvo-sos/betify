@@ -17,6 +17,8 @@ import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import type { UIMessage } from "ai";
+import { Alert02Icon } from "@hugeicons/core-free-icons";
+import { HugeIcon } from "@/components/huge-icon";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import {
@@ -340,6 +342,31 @@ export const MessageResponse = memo(
 );
 
 MessageResponse.displayName = "MessageResponse";
+
+export const AI_PREDICTION_WARNING =
+  "AI predictions can be wrong — do your own research.";
+
+// Small warning shown at the end of EVERY assistant reply in the
+// Betify AI assistant. Muted text + icon, not a banner — and never on
+// the user's own messages. Rendered as UI only: it is not part of the
+// message text, so it is never copied or saved into chat history.
+export function AiPredictionWarning({
+  className,
+  ...props
+}: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <p
+      className={cn(
+        "flex items-center gap-1 text-[11px] leading-tight text-muted-foreground",
+        className
+      )}
+      {...props}
+    >
+      <HugeIcon icon={Alert02Icon} size={12} className="shrink-0" />
+      {AI_PREDICTION_WARNING}
+    </p>
+  );
+}
 
 export type MessageToolbarProps = ComponentProps<"div">;
 

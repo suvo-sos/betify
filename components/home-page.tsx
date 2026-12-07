@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CleanIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, Home01Icon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Search01Icon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CleanIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -18,8 +18,6 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { StockSearch } from "@/components/stock-search";
-import { CoinSearch } from "@/components/coin-search";
-import { CoinsHome } from "@/components/coins-home";
 import { PredictionMarkets } from "@/components/prediction-markets";
 import { BeliefAgent } from "@/components/belief-agent";
 import { PositionsView } from "@/components/positions-view";
@@ -29,7 +27,6 @@ import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
 import { HugeIcon } from "@/components/huge-icon";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
-import { loadAddedCoins, saveAddedCoins, type AddedCoin } from "@/lib/coins";
 import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useTouchLayout } from "@/lib/use-touch-layout";
@@ -38,7 +35,7 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "home" | "predictions" | "belief" | "positions" | "canvas" | "news";
+type View = "predictions" | "belief" | "positions" | "canvas" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 
@@ -52,12 +49,6 @@ export default function Home() {
   const { connected, publicKey, wallet, disconnect } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [view, setView] = useState<View>("predictions");
-  // Coins the user added to the Home list from the header search bar.
-  // Persisted in localStorage; CoinsHome prices them via /api/coins?extra=.
-  const [addedCoins, setAddedCoins] = useState<AddedCoin[]>(() => loadAddedCoins());
-  useEffect(() => {
-    saveAddedCoins(addedCoins);
-  }, [addedCoins]);
   // Entry gate: if this device hasn't entered via /login yet, send
   // them there. /login sets betify-entered and sends them back.
   useEffect(() => {
@@ -161,7 +152,7 @@ export default function Home() {
           // sync would yank it back to a stale D1 value.
           if (
             (first || !viewTouchedRef.current) &&
-            (parsed.view === "home" || parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news")
+            (parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news")
           ) setView(parsed.view);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
         }
@@ -269,26 +260,6 @@ export default function Home() {
     });
   }, [isTouchLayout]);
 
-  // Add a coin to the Home list from the header search bar (deduped).
-  const addCoin = useCallback((coin: AddedCoin) => {
-    setAddedCoins((prev) =>
-      prev.some((c) => c.yahooSymbol === coin.yahooSymbol) ? prev : [...prev, coin],
-    );
-  }, []);
-
-  // Home header search bar (pill trigger for the CoinSearch dialog).
-  const homeSearchBar = (widthClass: string) => (
-    <span
-      className={cn(
-        "flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground shadow-sm",
-        widthClass,
-      )}
-    >
-      <HugeIcon icon={Search01Icon} size={16} className="shrink-0" />
-      <span className="truncate">Search coins…</span>
-    </span>
-  );
-
   const clearCanvas = useCallback(() => {
     setPlaced([]);
     countRef.current = 0;
@@ -323,7 +294,6 @@ export default function Home() {
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
-    { id: "home", label: "Home", icon: <HugeIcon icon={Home01Icon} size={21} /> },
     { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
     { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={21} /> },
@@ -416,9 +386,6 @@ export default function Home() {
           </span>
         </div>
         <div className="ml-auto hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
-          {view === "home" && (
-            <CoinSearch onAdd={addCoin} trigger={homeSearchBar("w-56")} />
-          )}
           {view === "canvas" && (
             <button
               type="button"
@@ -455,28 +422,11 @@ export default function Home() {
           </button>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
-          {view === "home" ? (
-            <button
-              type="button"
-              aria-label="Open menu"
-              onClick={() => setMenuOpen(true)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-            >
-              <HugeIcon icon={LayoutAlignRightIcon} size={18} />
-            </button>
-          ) : (
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
-              {currentView.icon}
-              <span className="truncate">{currentView.label}</span>
-            </span>
-          )}
-          {view === "home" ? (
-            <div className="min-w-0 flex-1">
-              <CoinSearch onAdd={addCoin} trigger={homeSearchBar("w-full")} />
-            </div>
-          ) : (
-            <div className="min-w-0 flex-1" />
-          )}
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
+            {currentView.icon}
+            <span className="truncate">{currentView.label}</span>
+          </span>
+          <div className="min-w-0 flex-1" />
           {view === "canvas" && (
             <button
               type="button"
@@ -490,36 +440,19 @@ export default function Home() {
           )}
           {view === "canvas" && <StockSearch onAdd={addStock} />}
           {view === "news" && newsControl}
-          {view === "home" ? (
-            <button
-              type="button"
-              aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-            >
-              {mounted ? (
-                <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={18} />
-              ) : (
-                <span className="h-4 w-4" />
-              )}
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label="Open menu"
-              onClick={() => setMenuOpen(true)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-            >
-              <HugeIcon icon={LayoutAlignRightIcon} size={18} />
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="Open menu"
+            onClick={() => setMenuOpen(true)}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+          >
+            <HugeIcon icon={LayoutAlignRightIcon} size={18} />
+          </button>
         </div>
       </header>
       <PriceAlertsEngine />
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {view === "home" ? (
-          <CoinsHome added={addedCoins} />
-        ) : view === "predictions" ? (
+        {view === "predictions" ? (
           <PredictionMarkets />
         ) : view === "belief" ? (
           <BeliefAgent onNavigate={(v) => setView(v)} />

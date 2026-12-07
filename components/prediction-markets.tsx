@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2Icon } from "lucide-react";
-import { solscanTxUrl } from "@pm-amm/sdk";
+import { PublicKey } from "@solana/web3.js";
+import { decodeName, solscanTxUrl } from "@pm-amm/sdk";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,17 @@ const DURATIONS: { label: string; secs: number }[] = [
   { label: "3 days", secs: 259200 },
   { label: "7 days", secs: 604800 },
 ];
+
+/** One row from GET /api/markets/recent — an ended market from D1. */
+interface RecentEndedRow {
+  marketId: string;
+  question: string;
+  creator: string;
+  expiresAt: number;
+  resolved: boolean;
+  verdict: string | null;
+  resolvedAt: number | null;
+}
 
 /**
  * Prediction markets on the PREDICT pm-AMM (Solana devnet).
@@ -125,6 +137,10 @@ export function PredictionMarkets() {
   const [autoChecking, setAutoChecking] = useState(false);
   const [autoSettled, setAutoSettled] = useState(0);
   const [autoCancelled, setAutoCancelled] = useState(0);
+
+  // Recently ended: ended markets from D1 (table prediction_markets),
+  // most recent first. Loaded on mount and refreshed after any resolve.
+  const [recentEnded, setRecentEnded] = useState<RecentEndedRow[]>([]);
 
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
@@ -318,6 +334,22 @@ export function PredictionMarkets() {
       });
       setCreateSig(res.signature);
       setCreateMarketId(res.marketId);
+      // Record the market in D1 (fire-and-forget — a failed write must
+      // never block the create flow). market_id is the market PDA: it is
+      // the key every on-chain call needs, and the auto-resolver uses it
+      // to find this market again after it expires.
+      if (burnerPublicKey) {
+        void fetch("/api/markets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: res.marketPda,
+            question: name,
+            creator: burnerPublicKey.toBase58(),
+            durationSecs,
+          }),
+        }).catch((e) => console.error("record market failed", e));
+      }
       await burner.refresh();
       await discoverAll();
     } catch (e) {
@@ -364,6 +396,62 @@ export function PredictionMarkets() {
   }
 
   /**
+   * Recently ended: ended markets for this burner wallet from D1, most
+   * recent first (limit 10). Silent on failure — the section just stays
+   * empty until the DB is reachable.
+   */
+  const loadRecentEnded = useCallback(async () => {
+    if (!burnerPublicKey) return;
+    try {
+      const res = await fetch(
+        `/api/markets/recent?creator=${encodeURIComponent(burnerPublicKey.toBase58())}&limit=10`,
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { markets?: RecentEndedRow[] };
+      setRecentEnded(data.markets ?? []);
+    } catch {
+      // leave the last list (or the empty state) in place
+    }
+  }, [burnerPublicKey]);
+
+  /**
+   * AI Resolve for a market from the "Recently ended" section: fetch its
+   * on-chain account by the PDA stored in D1, confirm it is still
+   * unresolved, then run the existing aiResolve flow. If the account is
+   * gone or already settled on-chain, mark it cancelled in D1 instead.
+   */
+  async function aiResolveDbRow(row: RecentEndedRow) {
+    const pdaStr = row.marketId;
+    let pda: PublicKey;
+    try {
+      pda = new PublicKey(pdaStr);
+    } catch {
+      return;
+    }
+    const client = getReadOnlyClient();
+    const accounts = await fetchMarkets(client, [pda]);
+    const account = accounts[0];
+    if (!account || account.resolved) {
+      await fetch("/api/markets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ marketId: pdaStr, verdict: "cancel" }),
+      }).catch(() => undefined);
+      await loadRecentEnded();
+      return;
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const market: LiveMarket = {
+      pda,
+      account,
+      name: decodeName(account.name),
+      state: marketState(account, now),
+      marketId: account.marketId.toString(),
+    };
+    await aiResolve(market);
+  }
+
+  /**
    * AI Resolve: the Resolver (Firecrawl search across CNN / NYT /
    * Reuters, then Kilo) declares the winner. YES/NO goes through the
    * existing on-chain resolveMarket path; CANCEL makes no on-chain call
@@ -381,8 +469,16 @@ export function PredictionMarkets() {
       if (result.verdict === "yes" || result.verdict === "no") {
         await resolve(market, result.verdict);
       }
+      // Record the outcome in D1 so the market never re-appears as
+      // unresolved, and refresh the "Recently ended" section.
+      await fetch("/api/markets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ marketId: pda, verdict: result.verdict }),
+      }).catch(() => undefined);
     } finally {
       setAiResolving(null);
+      void loadRecentEnded();
     }
   }
 
@@ -440,6 +536,142 @@ export function PredictionMarkets() {
       setAutoChecking(false);
     }
   }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve]);
+
+  /**
+   * DB auto-resolve: fetchLiveMarkets filters OUT expired markets, so a
+   * market that already ended before the page loaded never enters the
+   * live list. D1 remembers every market we created — this pass fetches
+   * the expired-but-unresolved ones for this burner wallet and settles
+   * them with the Resolver, the same way as the live-list pass. Runs
+   * once per mount, after the market list loads. Each market is PATCHed
+   * in D1 afterwards, so the next load never re-processes it.
+   */
+  const dbResolveRanRef = useRef(false);
+  const autoResolveDbExpired = useCallback(async () => {
+    if (autoRunningRef.current) return false;
+    if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return false;
+    if (burner.balances !== null && burner.balances.sol < 0.005) return false;
+    let rows: { marketId: string; question: string; creator: string; expiresAt: number }[];
+    try {
+      const res = await fetch(
+        `/api/markets/expired?creator=${encodeURIComponent(burnerPublicKey.toBase58())}`,
+      );
+      if (!res.ok) return false;
+      rows = ((await res.json()) as { markets?: typeof rows }).markets ?? [];
+    } catch {
+      return false;
+    }
+    if (rows.length === 0) return false;
+    autoRunningRef.current = true;
+    setAutoChecking(true);
+    try {
+      const client = getReadOnlyClient();
+      // One at a time: Firecrawl 429s on rapid calls, and resolves are
+      // sequential txs.
+      for (const row of rows) {
+        const pdaStr = row.marketId;
+        if (autoResolvedRef.current.has(pdaStr)) continue;
+        if (autoCancelledRef.current.has(pdaStr)) continue;
+        if (aiResolvingRef.current === pdaStr) continue;
+        autoResolvedRef.current.add(pdaStr);
+        const markDb = (verdict: "yes" | "no" | "cancel") => {
+          void fetch("/api/markets", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ marketId: pdaStr, verdict }),
+          }).catch((e) => console.error("mark market resolved failed", e));
+        };
+        try {
+          // Confirm it is still unresolved on-chain before resolving.
+          let pda: PublicKey;
+          try {
+            pda = new PublicKey(pdaStr);
+          } catch {
+            markDb("cancel");
+            autoCancelledRef.current.add(pdaStr);
+            setAutoCancelled((n) => n + 1);
+            continue;
+          }
+          const accounts = await fetchMarkets(client, [pda]);
+          const account = accounts[0];
+          if (!account || account.resolved) {
+            // Gone, or already settled on-chain (e.g. by another device).
+            markDb("cancel");
+            autoCancelledRef.current.add(pdaStr);
+            setAutoCancelled((n) => n + 1);
+            continue;
+          }
+          const now = Math.floor(Date.now() / 1000);
+          const market: LiveMarket = {
+            pda,
+            account,
+            name: decodeName(account.name),
+            state: marketState(account, now),
+            marketId: account.marketId.toString(),
+          };
+          if (!market.state.expired) {
+            // Not actually expired yet — leave it for the live-list pass.
+            autoResolvedRef.current.delete(pdaStr);
+            continue;
+          }
+          if (!account.authority.equals(burnerPublicKey)) {
+            markDb("cancel");
+            autoCancelledRef.current.add(pdaStr);
+            setAutoCancelled((n) => n + 1);
+            continue;
+          }
+          const result = await resolveMarketWithAI(row.question);
+          setAiResult({ ...result, pda: pdaStr });
+          if (result.verdict === "yes" || result.verdict === "no") {
+            await resolve(market, result.verdict);
+            markDb(result.verdict);
+            setAutoSettled((n) => n + 1);
+          } else {
+            autoCancelledRef.current.add(pdaStr);
+            markDb("cancel");
+            setAutoCancelled((n) => n + 1);
+          }
+        } catch {
+          // One market failing must not block the rest; the manual
+          // AI Resolve button stays as the fallback. Allow a retry on
+          // the next load by dropping it from the handled set.
+          autoResolvedRef.current.delete(pdaStr);
+        }
+      }
+    } finally {
+      autoRunningRef.current = false;
+      setAutoChecking(false);
+    }
+    return true;
+  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve]);
+
+  // DB auto-resolve trigger: once per mount, after the market list has
+  // loaded and the burner wallet is ready. If the live-list pass is
+  // busy at that moment, retry once after 5s instead of skipping it.
+  // The "Recently ended" list loads after the DB pass, so settled or
+  // cancelled markets show their verdict right away.
+  const autoResolveDbFnRef = useRef(autoResolveDbExpired);
+  autoResolveDbFnRef.current = autoResolveDbExpired;
+  const loadRecentEndedRef = useRef(loadRecentEnded);
+  loadRecentEndedRef.current = loadRecentEnded;
+  useEffect(() => {
+    if (burner.status !== "ready" || loading) return;
+    if (dbResolveRanRef.current) return;
+    dbResolveRanRef.current = true;
+    void autoResolveDbFnRef.current().then((ran) => {
+      if (!ran) {
+        setTimeout(
+          () =>
+            void autoResolveDbFnRef
+              .current()
+              .then(() => void loadRecentEndedRef.current()),
+          5000,
+        );
+      } else {
+        void loadRecentEndedRef.current();
+      }
+    });
+  }, [burner.status, loading]);
 
   // Positions joined with their market (live + resolved).
   const positionRows = useMemo(() => {
@@ -614,6 +846,69 @@ export function PredictionMarkets() {
             Updated {new Date(updatedAt).toLocaleTimeString()} · prices refresh every 20s
           </p>
         ) : null}
+
+        {/* Recently ended — ended markets from D1, most recent first. */}
+        <Separator className="my-4" />
+        <h2 className="mb-2 px-1 text-base font-bold">Recently ended</h2>
+        {recentEnded.length === 0 ? (
+          <p className="px-1 text-sm text-muted-foreground">No markets have ended yet.</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {recentEnded.map((row) => {
+              const pda = row.marketId;
+              const isOwn = burnerPublicKey != null && row.creator === burnerPublicKey.toBase58();
+              const ended = new Date(row.expiresAt).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              });
+              return (
+                <Card key={pda} className="py-0">
+                  <CardContent className="px-4 py-3.5">
+                    <div className="mb-1.5 flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                        {row.question}
+                      </span>
+                      {row.resolved ? (
+                        <Badge
+                          variant={
+                            row.verdict === "yes" ? "default" : "secondary"
+                          }
+                        >
+                          {row.verdict === "yes"
+                            ? "YES won"
+                            : row.verdict === "no"
+                              ? "NO won"
+                              : "Cancelled"}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline">Waiting for AI to decide</Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">Ended {ended}</span>
+                      {!row.resolved && isOwn ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8"
+                          disabled={aiResolving === pda}
+                          onClick={() => void aiResolveDbRow(row)}
+                        >
+                          {aiResolving === pda ? (
+                            <Loader2Icon className="size-4 animate-spin" />
+                          ) : null}
+                          {aiResolving === pda ? "AI is deciding…" : "AI Resolve"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
 
         {/* Positions */}
         <Separator className="my-4" />

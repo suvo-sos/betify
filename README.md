@@ -2,10 +2,10 @@
 
 **Solana prediction markets. Bet on what you believe.**
 
-Type a belief. Get a trade. Betify turns plain-English convictions —
-"SOL is going up", "India wins the World Cup" — into real positions on Solana:
-perpetual futures and prediction markets, with paper trading, live charts, and
-an AI agent that finds the market, sizes the trade, and watches it for you.
+Type a belief. Get a market. Betify turns plain-English convictions —
+"SOL is going up", "India wins the World Cup" — into real prediction-market
+positions on Solana, with paper trading and an AI agent that finds the market,
+sizes the bet, and watches it for you.
 
 Built for the **Solana Perps and Prediction Markets Hackathon** (Dec 2026).
 
@@ -17,8 +17,6 @@ Most trading apps make you hunt for the right market, read the odds, and
 figure out the size yourself. Betify flips that around: you say what
 you believe, the agent does the rest.
 
-- **Perps** — go long or short on SOL, BTC, ETH with leverage. No expiry,
-  no owning the coin. Just a position and a liquidation price.
 - **Prediction markets** — bet YES or NO on real events. The price is the
   probability: YES at 70¢ means the market thinks there's a 70% chance.
 - **Paper trading** — practice with virtual money and real prices. No wallet,
@@ -27,9 +25,9 @@ you believe, the agent does the rest.
 ## The idea: belief → trade
 
 1. You type a belief in plain words.
-2. The agent finds the matching market (perp or prediction market).
+2. The agent finds the matching prediction market.
 3. It tells you whether the odds are good, and suggests a size.
-4. You confirm. The trade is placed (paper, or on-chain with your wallet).
+4. You confirm. The bet is placed (paper, or on-chain with your wallet).
 5. The agent watches the position and signals when to exit.
 
 No ticker hunting. No order-book jargon. Just what you believe, turned into
@@ -38,10 +36,9 @@ a position.
 ## Features
 
 **Trading**
-- Perps: long / short, leverage, margin, liquidation price
 - Prediction markets: browse events, YES / NO odds, place a bet
-- Paper trading: virtual ₹1,00,000 account, buy / sell at live prices,
-  holdings, trade history, total P&L in ₹ + %
+- Paper trading: virtual $1,000 mUSDC account, buy / sell at live prices,
+  holdings, trade history, total P&L in $ + %
 
 **Terminal**
 - A Bloomberg-style terminal with 24 panels: news, AI analysis, profile,

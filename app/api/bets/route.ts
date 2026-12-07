@@ -9,7 +9,8 @@ import { getDb } from "@/lib/d1";
  * per-side amounts/shares, first/last bet). marketId is the market PDA
  * (base58), user is the burner wallet address, side is "yes" | "no",
  * amountUsdc is the mUSDC spent (human units), shares is the tokens
- * received (human units, from the quote's minOutput). Returns
+ * received (human units, from the quote's expected output — the swap's
+ * minOutput floor would understate the payout by ~1%). Returns
  * { ok: true }. Fire-and-forget from the client: a failed write must
  * never block the trade. The bet row is the source of truth — if the
  * stats upsert fails it is only logged and the bet still returns ok.

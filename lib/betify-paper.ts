@@ -10,7 +10,8 @@
  *  - Prediction trades: paper mUSDC (starts at 1,000, the same amount
  *    the burner faucet hands out). A trade buys YES/NO outcome tokens
  *    at the market's live pm-AMM price; a winning resolved trade can
- *    be claimed for 1 mUSDC per token.
+ *    be claimed for 1 mUSDC per token, and a cancelled trade refunds
+ *    the stake (the tokens are worthless when there is no winner).
  *
  * Nothing here touches the chain. On-chain trades live in the
  * Predictions view (burner wallet) and are shown alongside these in
@@ -18,6 +19,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import type { LiveMarket } from "@/lib/pm-amm";
 
 const CHANGED_EVENT = "betify-paper-changed";
 
@@ -126,6 +128,79 @@ export function claimPaperPredictionTrade(id: string): number {
   );
   writeJson(PAPER_USDC_KEY, loadPaperUsdc() + winnings);
   return winnings;
+}
+
+/**
+ * Refund a cancelled paper trade: the STAKE comes back, not the tokens.
+ * A cancelled market has no winner, so the tokens are worthless —
+ * crediting tokens would pay 0 and silently eat the stake, and the
+ * trade would sit in Positions as a full loss even though the market
+ * was suspended. Marks the trade claimed so it can never refund twice.
+ */
+export function refundPaperPredictionTrade(id: string): number {
+  const trades = loadPaperPredictions();
+  const trade = trades.find((t) => t.id === id);
+  if (!trade) throw new Error("Trade not found.");
+  if (trade.claimed) throw new Error("Already claimed.");
+  const refund = trade.amountUsdc;
+  writeJson(
+    PREDICTIONS_KEY,
+    trades.map((t) => (t.id === id ? { ...t, claimed: true } : t)),
+  );
+  writeJson(PAPER_USDC_KEY, loadPaperUsdc() + refund);
+  return refund;
+}
+
+/** Current value of a paper prediction trade, from the live/resolved market. */
+export function paperTradeValue(
+  trade: PaperPredictionTrade,
+  byPda: Map<string, LiveMarket>,
+  dbVerdicts?: Map<string, "yes" | "no" | "cancel">,
+): { value: number | null; won: boolean; resolved: boolean; cancelled: boolean; stale: boolean } {
+  const market = byPda.get(trade.pda);
+  if (market?.account.resolved) {
+    const won =
+      (market.account.winningSide === 1 && trade.side === "yes") ||
+      (market.account.winningSide === 2 && trade.side === "no");
+    return { value: won && !trade.claimed ? trade.tokens : 0, won, resolved: true, cancelled: false, stale: false };
+  }
+  // The agent's D1 verdict settles paper too: the market may be
+  // decided in D1 (cron or browser resolver) long before anyone
+  // settles it on-chain — or never settled on-chain at all when the
+  // creator is offline / out of SOL. Without this, a paper winner's
+  // trade sat as "Market no longer listed" forever and could never
+  // be claimed, even though the agent had already declared the win.
+  const verdict = dbVerdicts?.get(trade.pda);
+  if (verdict) {
+    if (verdict === "cancel") {
+      // Cancelled = refund the stake: the tokens are worthless with
+      // no winner, so valuing this at 0 would show a full loss and
+      // leave the money stuck with no way to get it back.
+      return { value: trade.amountUsdc, won: false, resolved: true, cancelled: true, stale: false };
+    }
+    const won = verdict === trade.side;
+    return { value: won && !trade.claimed ? trade.tokens : 0, won, resolved: true, cancelled: false, stale: false };
+  }
+  if (!market) {
+    // The live list is capped at the 50 soonest-ending markets, so a
+    // live trade's market can be missing even while it is still
+    // tradeable. Value it from the STORED entry price instead of
+    // returning null: a live position must never read as worthless
+    // ("value —", total PnL −stake) just because its market fell out
+    // of the list. `stale` tells the UI this is the entry-price value,
+    // not a live quote.
+    const entrySidePrice =
+      trade.side === "yes" ? trade.entryPricePct / 100 : 1 - trade.entryPricePct / 100;
+    return {
+      value: trade.tokens * entrySidePrice,
+      won: false,
+      resolved: false,
+      cancelled: false,
+      stale: true,
+    };
+  }
+  const price = trade.side === "yes" ? market.state.price : 1 - market.state.price;
+  return { value: trade.tokens * price, won: false, resolved: false, cancelled: false, stale: false };
 }
 
 // ---- hook ------------------------------------------------------------

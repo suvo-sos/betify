@@ -387,7 +387,10 @@ export function ConvictionBoard({
         {boardPlaced.map((card) => {
           const live = byPda.get(card.pda);
           const isLive = !!live && !live.state.expired && !live.account.resolved;
-          const yesPct = live && isLive ? Math.round(live.state.price * 100) : null;
+          const yesPct =
+            live && isLive && Number.isFinite(live.state.price)
+              ? Math.round(live.state.price * 100)
+              : null;
           const pos = onChain.get(card.pda);
           const paperPos = paperByPda.get(card.pda);
           return (
@@ -426,7 +429,7 @@ export function ConvictionBoard({
                     <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-center">
                       <span className="block text-xs font-medium text-emerald-600">YES</span>
                       <span className="block text-base font-bold tabular-nums text-emerald-600">
-                        {yesPct}%
+                        {yesPct !== null ? `${yesPct}%` : "—"}
                       </span>
                     </span>
                     <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-1.5 text-center">
@@ -436,7 +439,7 @@ export function ConvictionBoard({
                       </span>
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
                     <HugeIcon icon={Clock01Icon} size={13} />
                     {liveTimeLeft(live, nowMs)}
                   </div>

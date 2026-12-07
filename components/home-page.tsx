@@ -56,15 +56,22 @@ export default function Home() {
   // for a frame before the redirect fires.
   const [enteredChecked, setEnteredChecked] = useState(false);
   useEffect(() => {
+    // Only open the gate when this device HAS entered. When it has
+    // not, keep rendering null while the redirect to /login runs — the
+    // old `finally { setEnteredChecked(true) }` opened the gate even
+    // for a redirecting user, so Predictions flashed for a frame
+    // before the navigation landed.
+    let entered = false;
     try {
-      if (localStorage.getItem("betify-entered") !== "1") {
-        router.replace("/login");
-      }
+      entered = localStorage.getItem("betify-entered") === "1";
     } catch {
-      router.replace("/login");
-    } finally {
-      setEnteredChecked(true);
+      entered = false;
     }
+    if (!entered) {
+      router.replace("/login");
+      return;
+    }
+    setEnteredChecked(true);
   }, [router]);
   // News region (India / USA / Hong Kong / China) and a refresh signal
   // the header Refresh button bumps to reload the wire.

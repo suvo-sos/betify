@@ -16,16 +16,19 @@ import { cn } from "@/lib/utils";
 export function ResolverRun({
   steps,
   running,
+  title = "Resolver agent run",
 }: {
   steps: ResolverStep[];
   running: boolean;
+  /** Header label — the Verifier agent reuses this thread with its own title. */
+  title?: string;
 }) {
   if (steps.length === 0 && !running) return null;
   return (
     <div className="mt-3 flex flex-col gap-2 rounded-lg border bg-muted/40 p-3">
       <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
         <BotIcon className="size-3.5" />
-        Resolver agent run
+        {title}
       </div>
       {steps.map((step, i) => {
         if (step.kind === "agent") {
@@ -87,20 +90,30 @@ export function ResolverRun({
             </Card>
           );
         }
-        // verdict — the final declaration, highlighted.
-        const isCancel = step.text.startsWith("Cancelled");
+        // verdict — the final declaration, highlighted. The Resolver
+        // declares YES won / NO won / Cancelled; the Verifier declares
+        // Approved / Rejected. Rejected renders like a cancellation
+        // (amber), Approved like a YES win (emerald). "Could not
+        // check" is a broken check, not a verdict — it renders amber
+        // like a rejection, never like a win.
+        const isReject =
+          step.text.startsWith("Cancelled") ||
+          step.text.startsWith("Rejected") ||
+          step.text.startsWith("Could not check");
+        const isApprove =
+          step.text.startsWith("Approved") || step.text.startsWith("YES won");
         const isYes = step.text.startsWith("YES won");
         return (
           <div
             key={i}
             className={cn(
               "flex items-start gap-2 rounded-md border px-3 py-2",
-              isCancel
+              isReject
                 ? "border-amber-500/40 bg-amber-500/10"
                 : "border-emerald-500/40 bg-emerald-500/10",
             )}
           >
-            {isCancel ? (
+            {isReject ? (
               <XCircleIcon className="mt-0.5 size-4 shrink-0 text-amber-600" />
             ) : (
               <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -108,10 +121,20 @@ export function ResolverRun({
             <div className="min-w-0 flex-1">
               <div className="mb-0.5">
                 <Badge
-                  variant={isCancel ? "secondary" : "default"}
-                  className={cn(!isCancel && isYes && "bg-emerald-600 hover:bg-emerald-600")}
+                  variant={isReject ? "secondary" : "default"}
+                  className={cn(!isReject && isYes && "bg-emerald-600 hover:bg-emerald-600")}
                 >
-                  {isCancel ? "Cancelled" : isYes ? "YES won" : "NO won"}
+                  {isReject
+                    ? step.text.startsWith("Rejected")
+                      ? "Rejected"
+                      : step.text.startsWith("Could not check")
+                        ? "Could not check"
+                        : "Cancelled"
+                    : isApprove
+                      ? step.text.startsWith("Approved")
+                        ? "Approved"
+                        : "YES won"
+                      : "NO won"}
                 </Badge>
               </div>
               <p className="text-xs leading-relaxed">{step.text}</p>

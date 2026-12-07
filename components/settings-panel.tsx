@@ -7,15 +7,9 @@ import { Button } from "@/components/ui/button";
 import { AI_AGENTS } from "@/lib/ai-agents";
 import {
   DEFAULT_MODEL,
-  clearApiKey,
-  clearKiloApiKey,
   getAgentModel,
   loadAiProvider,
-  loadApiKey,
-  loadKiloApiKey,
   loadSearchProvider,
-  saveApiKey,
-  saveKiloApiKey,
   saveSearchProvider,
   setAiProvider,
   useAgentModels,
@@ -63,10 +57,9 @@ function groupModels(models: ORModel[]): ModelGroup[] {
   return groups;
 }
 
-type SettingsTab = "model" | "api" | "general";
+type SettingsTab = "model" | "general";
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "model", label: "Model" },
-  { id: "api", label: "API" },
   { id: "general", label: "General" },
 ];
 
@@ -90,14 +83,6 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
   const [modelsLoading, setModelsLoading] = React.useState(false);
   const [modelsError, setModelsError] = React.useState<string | null>(null);
   const { theme, setTheme } = useTheme();
-  const [apiKeyInput, setApiKeyInput] = React.useState("");
-  const [apiKeySaved, setApiKeySaved] = React.useState(false);
-  const [apiKeyNote, setApiKeyNote] = React.useState<string | null>(null);
-  const [kiloKeyInput, setKiloKeyInput] = React.useState("");
-  const [kiloKeySaved, setKiloKeySaved] = React.useState(false);
-  const [kiloKeyNote, setKiloKeyNote] = React.useState<string | null>(null);
-  const [testStatus, setTestStatus] = React.useState<"idle" | "testing" | "ok" | "error">("idle");
-  const [testError, setTestError] = React.useState<string | null>(null);
   // Web search provider (Firecrawl / Exa / context.dev): which one the
   // AI uses. The keys live on the server, so nothing to paste here.
   const [searchProvider, setSearchProvider] = React.useState<SearchProviderChoice>("all");
@@ -106,15 +91,7 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
 
   React.useEffect(() => {
     if (!open) return;
-    setApiKeySaved(loadApiKey().length > 0);
-    setApiKeyInput("");
-    setApiKeyNote(null);
-    setKiloKeySaved(loadKiloApiKey().length > 0);
-    setKiloKeyInput("");
-    setKiloKeyNote(null);
     setProvider(loadAiProvider());
-    setTestStatus("idle");
-    setTestError(null);
     setSearchProvider(loadSearchProvider());
     setLayouts(listLayouts());
     setLayoutName("");
@@ -160,70 +137,6 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
     .map((g) => ({ ...g, items: g.items.filter((m) => modelProvider(m.id) === provider) }))
     .filter((g) => g.items.length > 0);
   const flat = visibleGroups.flatMap((g) => g.items);
-
-  const saveKey = () => {
-    const key = apiKeyInput.trim();
-    if (!key) {
-      setApiKeyNote("Paste a key first.");
-      return;
-    }
-    saveApiKey(key);
-    setApiKeyInput("");
-    setApiKeySaved(true);
-    setApiKeyNote("Key saved on this device.");
-  };
-
-  const removeKey = () => {
-    clearApiKey();
-    setApiKeySaved(false);
-    setApiKeyNote("Key removed. AI requests use the server key again.");
-  };
-
-  const saveKiloKey = () => {
-    const key = kiloKeyInput.trim();
-    if (!key) {
-      setKiloKeyNote("Paste a key first.");
-      return;
-    }
-    saveKiloApiKey(key);
-    setKiloKeyInput("");
-    setKiloKeySaved(true);
-    setKiloKeyNote("Key saved on this device.");
-  };
-
-  const removeKiloKey = () => {
-    clearKiloApiKey();
-    setKiloKeySaved(false);
-    setKiloKeyNote("Key removed. Kilo requests use the server key again.");
-  };
-
-  const testConnection = async () => {
-    setTestStatus("testing");
-    setTestError(null);
-    try {
-      const res = await fetch("/api/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          agent: "general",
-          model: getAgentModel("general"),
-          apiKey: loadApiKey() || undefined,
-          kiloApiKey: loadKiloApiKey() || undefined,
-          maxTokens: 10,
-          messages: [{ role: "user", content: "Reply with just the word OK." }],
-        }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(data?.error || `Request failed (${res.status})`);
-      }
-      await res.text();
-      setTestStatus("ok");
-    } catch (err) {
-      setTestStatus("error");
-      setTestError(err instanceof Error ? err.message : "Connection failed");
-    }
-  };
 
   const handleSaveLayout = () => {
     saveLayout(layoutName);
@@ -316,8 +229,8 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
               {provider === "kilo"
-                ? "Kilo Gateway models. Uses your Kilo key in Settings > API."
-                : "OpenRouter models. Uses your OpenRouter key in Settings > API."}
+                ? "Kilo Gateway models. API keys are managed server-side."
+                : "OpenRouter models. API keys are managed server-side."}
             </p>
 
             <h2 className="mt-6 text-base font-semibold">AI models per task</h2>
@@ -361,99 +274,8 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
             >
               Reset all
             </button>
-          </section>
-        )}
 
-        {tab === "api" && (
-          <section className="mt-6">
-            <h2 className="text-base font-semibold">OpenRouter API key</h2>
-            <p className="mt-3 text-sm">
-              {apiKeySaved ? "A key is saved on this device." : "No key saved yet."}
-            </p>
-            <input
-              type="password"
-              placeholder="sk-or-v1-..."
-              value={apiKeyInput}
-              autoComplete="off"
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveKey();
-              }}
-              className="mt-3 w-full rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-none"
-            />
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                onClick={saveKey}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-              >
-                Save key
-              </button>
-              {apiKeySaved && (
-                <button
-                  type="button"
-                  onClick={removeKey}
-                  className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-                >
-                  Remove key
-                </button>
-              )}
-            </div>
-            {apiKeyNote && <p className="mt-2 text-xs text-muted-foreground">{apiKeyNote}</p>}
-
-            <button
-              type="button"
-              onClick={testConnection}
-              disabled={testStatus === "testing"}
-              className="mt-4 rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium hover:text-foreground disabled:opacity-50"
-            >
-              {testStatus === "testing" ? "Testing..." : "Test connection"}
-            </button>
-            {testStatus === "ok" && <p className="mt-2 text-sm text-green-600">Connected, the key works.</p>}
-            {testStatus === "error" && (
-              <p className="mt-2 text-sm text-red-600">Failed: {testError}</p>
-            )}
-
-            <h2 className="mt-8 text-base font-semibold">Kilo Gateway API key</h2>
-            <p className="mt-3 text-sm">
-              {kiloKeySaved ? "A key is saved on this device." : "No key saved yet. Kilo models need a key — get one at kilo.ai."}
-            </p>
-            <input
-              type="password"
-              placeholder="Kilo API key"
-              value={kiloKeyInput}
-              autoComplete="off"
-              onChange={(e) => setKiloKeyInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveKiloKey();
-              }}
-              className="mt-3 w-full rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-none"
-            />
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                onClick={saveKiloKey}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-              >
-                Save key
-              </button>
-              {kiloKeySaved && (
-                <button
-                  type="button"
-                  onClick={removeKiloKey}
-                  className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-                >
-                  Remove key
-                </button>
-              )}
-            </div>
-            {kiloKeyNote && <p className="mt-2 text-xs text-muted-foreground">{kiloKeyNote}</p>}
-          </section>
-        )}
-
-        {tab === "api" && (
-          <section className="mt-8">
-            <h2 className="text-base font-semibold">Web search</h2>
+            <h2 className="mt-8 text-base font-semibold">Web search</h2>
             <select
               aria-label="Web search provider"
               value={searchProvider}

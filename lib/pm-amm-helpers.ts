@@ -46,7 +46,18 @@ export function marketState(m: MarketAccount, now = nowSecs()): MarketState {
   const x = i80f48ToNumber(m.reserveYes) * scale;
   const y = i80f48ToNumber(m.reserveNo) * scale;
   const winner = m.winningSide === 1 ? "yes" : m.winningSide === 2 ? "no" : null;
-  const price = winner ? (winner === "yes" ? 1 : 0) : lEff > 0 ? capitalPhi((y - x) / lEff) : 0.5;
+  const rawPrice = winner
+    ? winner === "yes"
+      ? 1
+      : 0
+    : lEff > 0
+      ? capitalPhi((y - x) / lEff)
+      : 0.5;
+  // A degenerate market (bad reserves) can make the curve math return
+  // NaN — never let a NaN price reach the UI, where it renders as
+  // "NaN%" on the card and in the trade dialog. 50/50 is the honest
+  // fallback for "no price information".
+  const price = Number.isFinite(rawPrice) ? rawPrice : 0.5;
   return {
     x,
     y,

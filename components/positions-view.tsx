@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2Icon } from "lucide-react";
+import { PublicKey } from "@solana/web3.js";
 import { solscanTxUrl } from "@pm-amm/sdk";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,6 +25,8 @@ import {
 } from "@/lib/pm-amm";
 import {
   claimPaperPredictionTrade,
+  paperTradeValue,
+  refundPaperPredictionTrade,
   useBetifyPaper,
   type PaperPredictionTrade,
 } from "@/lib/betify-paper";
@@ -43,21 +46,14 @@ function fmtPrice(p: number | null | undefined): string {
     : `$${p.toLocaleString("en-US", { maximumFractionDigits: 4 })}`;
 }
 
-/** Current value of a paper prediction trade, from the live/resolved market. */
-function paperTradeValue(
-  trade: PaperPredictionTrade,
-  byPda: Map<string, LiveMarket>,
-): { value: number | null; won: boolean; resolved: boolean } {
-  const market = byPda.get(trade.pda);
-  if (!market) return { value: null, won: false, resolved: false };
-  if (market.account.resolved) {
-    const won =
-      (market.account.winningSide === 1 && trade.side === "yes") ||
-      (market.account.winningSide === 2 && trade.side === "no");
-    return { value: won && !trade.claimed ? trade.tokens : 0, won, resolved: true };
-  }
-  const price = trade.side === "yes" ? market.state.price : 1 - market.state.price;
-  return { value: trade.tokens * price, won: false, resolved: false };
+/** One row from GET /api/payouts — a winner's on-chain payout. */
+interface PayoutRow {
+  marketId: string;
+  question: string;
+  side: string;
+  shares: number;
+  payoutUsdc: number;
+  claimed: boolean;
 }
 
 /**
@@ -88,6 +84,14 @@ export function PositionsView({
 
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
+  // D1 verdicts (YES/NO/cancel) for recently ended markets, from GET
+  // /api/markets/recent — settles paper trades whose market was
+  // decided by the agent but never settled on-chain (see
+  // paperTradeValue). Keyed by market PDA.
+  const [dbVerdicts, setDbVerdicts] = useState<Map<string, "yes" | "no" | "cancel">>(new Map());
+  // Your winnings: on-chain payouts computed after each verdict
+  // (payout = winning-side shares, each token worth 1 mUSDC).
+  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -106,6 +110,39 @@ export function PositionsView({
       // keep last data on a failed poll
     } finally {
       setLoading(false);
+    }
+    // D1 verdicts + payouts, on the same 20s poll: a market the agent
+    // resolved while this page is open must settle paper trades and
+    // show its payout without a reload.
+    try {
+      const res = await fetch(`/api/markets/recent?scope=all&limit=20`);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          markets?: { marketId: string; resolved: boolean; verdict: string | null }[];
+        };
+        const map = new Map<string, "yes" | "no" | "cancel">();
+        for (const row of data.markets ?? []) {
+          if (row.resolved && (row.verdict === "yes" || row.verdict === "no" || row.verdict === "cancel")) {
+            map.set(row.marketId, row.verdict);
+          }
+        }
+        setDbVerdicts(map);
+      }
+    } catch {
+      // keep last verdicts on a failed poll
+    }
+    if (burnerPublicKey) {
+      try {
+        const res = await fetch(
+          `/api/payouts?user=${encodeURIComponent(burnerPublicKey.toBase58())}`,
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { payouts?: PayoutRow[] };
+          setPayouts(data.payouts ?? []);
+        }
+      } catch {
+        // keep last payouts on a failed poll
+      }
     }
   }, [burnerPublicKey]);
 
@@ -133,7 +170,7 @@ export function PositionsView({
     let known = false;
     for (const t of paper.predTrades) {
       if (t.claimed) continue;
-      const v = paperTradeValue(t, byPda);
+      const v = paperTradeValue(t, byPda, dbVerdicts);
       if (v.value !== null) {
         openValue += v.value;
         known = true;
@@ -141,7 +178,7 @@ export function PositionsView({
     }
     const value = paper.paperUsdc + openValue;
     return { value, pnl: value - 1000, openValue, known };
-  }, [paper.predTrades, paper.paperUsdc, byPda]);
+  }, [paper.predTrades, paper.paperUsdc, byPda, dbVerdicts]);
 
   const grandPnl = predValuation.pnl;
 
@@ -154,12 +191,13 @@ export function PositionsView({
     return rows;
   }, [onChain, byPda]);
 
-  async function claimPaper(trade: PaperPredictionTrade) {
+  async function claimPaper(trade: PaperPredictionTrade, refund = false) {
     const key = `paper-claim:${trade.id}`;
     setActionBusy(key);
     setActionError(null);
     try {
-      claimPaperPredictionTrade(trade.id);
+      if (refund) refundPaperPredictionTrade(trade.id);
+      else claimPaperPredictionTrade(trade.id);
       paper.refresh();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
@@ -177,6 +215,53 @@ export function PositionsView({
     try {
       const sig = await burnerClient.send.claimWinnings(market.pda);
       setActionSig(sig);
+      // Mark the D1 payout row claimed too — the on-chain claim does
+      // not touch D1, and without this "Your winnings" keeps showing
+      // the payout as unclaimed after it was already paid.
+      if (burnerPublicKey) {
+        await fetch("/api/payouts/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: market.pda.toBase58(),
+            user: burnerPublicKey.toBase58(),
+          }),
+        }).catch((e) => console.error("payout claim mark failed", e));
+      }
+      await burner.refresh();
+      await loadAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
+  /**
+   * Claim a payout from the "Your winnings" block: the payout row only
+   * carries the market PDA, so claim by PDA directly. After the tx
+   * succeeds, mark the payout claimed in D1 so it never shows as
+   * unclaimed again.
+   */
+  async function claimPayout(payout: PayoutRow) {
+    if (!burnerClient || !burnerPublicKey) return;
+    const key = `claim:${payout.marketId}`;
+    setActionBusy(key);
+    setActionError(null);
+    setActionSig(null);
+    try {
+      const sig = await burnerClient.send.claimWinnings(
+        new PublicKey(payout.marketId),
+      );
+      setActionSig(sig);
+      await fetch("/api/payouts/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketId: payout.marketId,
+          user: burnerPublicKey.toBase58(),
+        }),
+      }).catch((e) => console.error("payout claim mark failed", e));
       await burner.refresh();
       await loadAll();
     } catch (e) {
@@ -187,8 +272,8 @@ export function PositionsView({
   }
 
   const hasAnything = connected
-    ? onChainRows.length > 0
-    : paper.predTrades.length > 0 || onChainRows.length > 0;
+    ? onChainRows.length > 0 || payouts.length > 0
+    : paper.predTrades.length > 0 || onChainRows.length > 0 || payouts.length > 0;
 
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
@@ -274,6 +359,53 @@ export function PositionsView({
               </p>
             ) : null}
 
+            {/* Your winnings: on-chain payouts computed after each
+                market's verdict (payout = winning-side shares, each
+                token worth 1 mUSDC). One tap claims on-chain; the row
+                is then marked claimed in D1 and never shows as
+                unclaimed again. */}
+            {payouts.length > 0 ? (
+              <div className="mb-4">
+                <h2 className="mb-2 px-1 text-base font-bold">Your winnings</h2>
+                <div className="flex flex-col gap-2">
+                  {payouts.map((payout) => (
+                    <Card key={`${payout.marketId}:${payout.side}`} className="py-0">
+                      <CardContent className="flex items-center justify-between gap-2 px-4 py-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold leading-snug">
+                            {payout.question}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {payout.side === "yes" ? "YES" : "NO"} won ·{" "}
+                            {payout.shares.toFixed(2)} shares ·{" "}
+                            <span className="font-semibold text-emerald-600">
+                              ${payout.payoutUsdc.toFixed(2)}
+                            </span>
+                          </p>
+                        </div>
+                        {payout.claimed ? (
+                          <Badge variant="secondary">Claimed</Badge>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-8 shrink-0"
+                            disabled={actionBusy === `claim:${payout.marketId}`}
+                            onClick={() => void claimPayout(payout)}
+                          >
+                            {actionBusy === `claim:${payout.marketId}` ? (
+                              <Loader2Icon className="size-4 animate-spin" />
+                            ) : null}
+                            Claim ${payout.payoutUsdc.toFixed(2)}
+                          </Button>
+                        )}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             {/* Paper prediction trades — hidden with a real wallet connected. */}
             {!connected && paper.predTrades.length > 0 ? (
               <>
@@ -282,7 +414,7 @@ export function PositionsView({
                 </h2>
                 <div className="mb-4 flex flex-col gap-2">
                   {paper.predTrades.map((t) => {
-                    const v = paperTradeValue(t, byPda);
+                    const v = paperTradeValue(t, byPda, dbVerdicts);
                     const pnl = v.value !== null ? v.value - t.amountUsdc : null;
                     const up = pnl !== null && pnl >= 0;
                     return (
@@ -291,7 +423,7 @@ export function PositionsView({
                           <div className="mb-1 flex items-start justify-between gap-2">
                             <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">{t.name}</span>
                             <Badge variant={t.claimed ? "secondary" : v.resolved ? (v.won ? "default" : "secondary") : "outline"}>
-                              {t.claimed ? "claimed" : v.resolved ? (v.won ? "won" : "lost") : "open"}
+                              {t.claimed ? "claimed" : v.resolved ? (v.cancelled ? "cancelled" : v.won ? "won" : "lost") : "open"}
                             </Badge>
                           </div>
                           <div className="mb-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm tabular-nums">
@@ -304,25 +436,29 @@ export function PositionsView({
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className="text-xs text-muted-foreground">
+                            <span className="whitespace-nowrap text-xs text-muted-foreground">
                               {v.resolved
-                                ? "Resolved"
+                                ? v.cancelled
+                                  ? "Cancelled"
+                                  : "Resolved"
                                 : byPda.get(t.pda)
                                   ? liveTimeLeft(byPda.get(t.pda)!, nowMs)
-                                  : "Market no longer listed"}
+                                  : "Value at entry price — market not in the live list"}
                             </span>
-                            {v.resolved && v.won && !t.claimed ? (
+                            {v.resolved && (v.won || v.cancelled) && !t.claimed ? (
                               <Button
                                 type="button"
                                 size="sm"
                                 className="h-8"
                                 disabled={actionBusy === `paper-claim:${t.id}`}
-                                onClick={() => void claimPaper(t)}
+                                onClick={() => void claimPaper(t, v.cancelled)}
                               >
                                 {actionBusy === `paper-claim:${t.id}` ? (
                                   <Loader2Icon className="size-4 animate-spin" />
                                 ) : null}
-                                Claim {formatUsdcRaw(t.tokens * 1_000_000)} mUSDC
+                                {v.cancelled
+                                  ? `Refund ${formatUsdcRaw(t.amountUsdc * 1_000_000)} mUSDC`
+                                  : `Claim ${formatUsdcRaw(t.tokens * 1_000_000)} mUSDC`}
                               </Button>
                             ) : null}
                           </div>
@@ -354,7 +490,11 @@ export function PositionsView({
                             <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">{market.name}</span>
                             {market.account.resolved ? (
                               <Badge variant={won ? "default" : "secondary"}>
-                                {winner === "yes" ? "YES won" : "NO won"}
+                                {winner === "yes"
+                                  ? "YES won"
+                                  : winner === "no"
+                                    ? "NO won"
+                                    : "Resolved"}
                               </Badge>
                             ) : (
                               <Badge variant="outline">{liveTimeLeft(market, nowMs)}</Badge>

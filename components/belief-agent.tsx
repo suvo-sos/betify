@@ -124,11 +124,32 @@ export function BeliefAgent({
     setCreateOpen(true);
   }
 
+  // Last time the displayed markets were recorded in D1 (POST
+  // /api/markets/seen). Throttle: at most once per 60s, so discovery
+  // never spams the DB. Without this, a user who only ever opens
+  // Belief leaves the markets they bet on out of D1 entirely, and the
+  // scheduled agent-cron would never resolve them or pay winners.
+  const lastSeenPostRef = useRef(0);
+
   const loadMarkets = useCallback(async () => {
     try {
       const live = await fetchLiveMarkets(getReadOnlyClient(), 50);
       setMarkets(live);
       setMarketsLoaded(true);
+      if (live.length > 0 && Date.now() - lastSeenPostRef.current >= 60_000) {
+        lastSeenPostRef.current = Date.now();
+        fetch("/api/markets/seen", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            markets: live.map((m) => ({
+              marketId: m.pda.toBase58(),
+              question: m.name,
+              expiresAt: m.expiresAtMs,
+            })),
+          }),
+        }).catch(() => undefined);
+      }
     } catch {
       setMarketsLoaded(false);
     }
@@ -216,6 +237,28 @@ export function BeliefAgent({
         minOutput(quote),
       );
       setOnChainSig(sig);
+      // Record the bet in D1, exactly like Predictions' buy(): without
+      // this row the payout system has no record of the bet, so a
+      // Belief winner would never get a payout row — the agent-cron
+      // computes payouts from prediction_bets only. Fire-and-forget.
+      // shares is the quote's expected output (quote.out), NOT
+      // minOutput: minOutput is the 1%-slashed floor the swap accepts,
+      // so recording it would understate the payout by ~1% versus
+      // what the on-chain claim pays.
+      if (burnerPublicKey) {
+        void fetch("/api/bets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: market.pda.toBase58(),
+            user: burnerPublicKey.toBase58(),
+            side: parse.side,
+            amountUsdc: amountRaw / 1e6,
+            shares: quote.out / 1e6,
+            txSig: sig,
+          }),
+        }).catch((e) => console.error("bet record failed", e));
+      }
       await burner.refresh();
       setPhase("done");
     } catch (e) {
@@ -374,7 +417,7 @@ export function BeliefAgent({
                 Paper mUSDC balance: {paper.paperUsdc.toFixed(2)} ·{" "}
                 {canTradeOnChain
                   ? `Test wallet ready (${burnerSol.toFixed(3)} SOL) — trades go on-chain`
-                  : "On-chain needs SOL — the faucet hit its daily cap (retry in ~5h). Paper is the fallback for now."}
+                  : "On-chain needs SOL — the faucet hit its daily cap. Paper is the fallback for now."}
               </p>
             ) : null}
           </CardContent>
@@ -424,7 +467,7 @@ export function BeliefAgent({
                 <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
                   {market.name}
                 </span>
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
                   <HugeIcon icon={Clock01Icon} size={13} />
                   {liveTimeLeft(market, nowMs)}
                 </span>
@@ -505,7 +548,7 @@ export function BeliefAgent({
                   <>
                     <p className="text-center text-xs text-muted-foreground">
                       Your test wallet has {burnerSol.toFixed(3)} SOL — the faucet hit its daily
-                      cap (retry in ~5h), so no on-chain transaction can be sent right now.
+                      cap, so no on-chain transaction can be sent right now.
                     </p>
                     <Button
                       type="button"
@@ -709,17 +752,19 @@ export function BeliefAgent({
             <Button
               type="button"
               className="h-11"
-              disabled={!burnerReady || createBusy || !canCreateMarket}
+              disabled={!burnerReady || createBusy || !canCreateMarket || createSig !== null}
               onClick={() => void createMarket()}
             >
               {createBusy || gateChecking ? <Loader2Icon className="size-4 animate-spin" /> : null}
               {gateChecking
                 ? "Gatekeeper is reviewing…"
-                : !burnerReady
-                  ? "Setting up test wallet…"
-                  : !canCreateMarket
-                    ? "Create market — needs SOL"
-                    : "Create market"}
+                : createSig
+                  ? "Market created"
+                  : !burnerReady
+                    ? "Setting up test wallet…"
+                    : !canCreateMarket
+                      ? "Create market — needs SOL"
+                      : "Create market"}
             </Button>
           </div>
         </DialogContent>

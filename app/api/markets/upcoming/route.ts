@@ -1,0 +1,59 @@
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/d1";
+
+interface UpcomingRow {
+  market_id: string;
+  question: string;
+  creator: string;
+  created_at: number;
+  start_time: number | null;
+  expires_at: number;
+  resolution_criteria: string | null;
+  resolution_source: string | null;
+}
+
+/**
+ * GET /api/markets/upcoming?limit=10 — markets the Verify agent
+ * approved and listed as Upcoming (status='upcoming'), soonest
+ * starting first (default 10, max 20). These are NOT on-chain yet and
+ * NOT tradeable — they open when the creator taps "Open market" at or
+ * after the start time. Returns { markets: [{ marketId, question,
+ * creator, createdAt, startTime, expiresAt, resolutionCriteria,
+ * resolutionSource }] }.
+ */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const limitRaw = parseInt(url.searchParams.get("limit") || "10", 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 20) : 10;
+  const db = getDb();
+  if (!db) {
+    return NextResponse.json({ ok: false, error: "DB unavailable" }, { status: 503 });
+  }
+  try {
+    const res = await db
+      .prepare(
+        `SELECT market_id, question, creator, created_at, start_time,
+                expires_at, resolution_criteria, resolution_source
+         FROM prediction_markets
+         WHERE status = 'upcoming'
+         ORDER BY start_time ASC
+         LIMIT ?`,
+      )
+      .bind(limit)
+      .all<UpcomingRow>();
+    const markets = (res.results ?? []).map((r) => ({
+      marketId: r.market_id,
+      question: r.question,
+      creator: r.creator,
+      createdAt: r.created_at,
+      startTime: r.start_time,
+      expiresAt: r.expires_at,
+      resolutionCriteria: r.resolution_criteria,
+      resolutionSource: r.resolution_source,
+    }));
+    return NextResponse.json({ markets });
+  } catch (err) {
+    console.error("upcoming lookup failed", err);
+    return NextResponse.json({ ok: false, error: "Lookup failed" }, { status: 500 });
+  }
+}

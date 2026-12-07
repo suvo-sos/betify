@@ -329,7 +329,7 @@ async function runTick(env: Env): Promise<void> {
     const res = await env.DB.prepare(
       `SELECT market_id, question, creator, expires_at
        FROM prediction_markets
-       WHERE resolved = 0 AND expires_at <= ?
+       WHERE resolved = 0 AND status = 'live' AND expires_at <= ?
        ORDER BY expires_at ASC
        LIMIT ?`,
     )
@@ -366,13 +366,24 @@ async function runTick(env: Env): Promise<void> {
     }
     const runTrace = JSON.stringify(steps).slice(0, RUN_TRACE_MAX_CHARS);
     try {
-      await env.DB.prepare(
+      // First writer wins: only record the verdict while the market
+      // is still unresolved. A browser auto-resolve (or another tick)
+      // may have recorded it first — then this tick must NOT overwrite
+      // that verdict, log a second resolver event, or recompute
+      // payouts for a different side.
+      const updated = await env.DB.prepare(
         `UPDATE prediction_markets
          SET resolved = 1, verdict = ?, resolved_at = ?, run_trace = ?
-         WHERE market_id = ?`,
+         WHERE market_id = ? AND resolved = 0`,
       )
         .bind(result.verdict, Date.now(), runTrace, row.market_id)
         .run();
+      if ((updated.meta?.changes ?? 0) !== 1) {
+        console.log(
+          `[betify-agent] ${row.market_id} was already resolved elsewhere — skipping event + payouts.`,
+        );
+        continue;
+      }
       if (result.verdict === "cancel") cancelled += 1;
       else settled += 1;
     } catch (err) {
@@ -421,10 +432,14 @@ async function runTick(env: Env): Promise<void> {
     // (market_id, user, side) index means a re-run never double-pays.
     if (result.verdict === "yes" || result.verdict === "no") {
       try {
+        // One row per winning BETTOR: bets are aggregated per user
+        // (SUM(shares)) — a bettor who bet twice on the winning side
+        // is paid for BOTH bets, not just the first.
         const bets = await env.DB.prepare(
-          `SELECT user, side, shares
+          `SELECT user, side, SUM(shares) AS shares
            FROM prediction_bets
-           WHERE market_id = ? AND side = ?`,
+           WHERE market_id = ? AND side = ?
+           GROUP BY user, side`,
         )
           .bind(row.market_id, result.verdict)
           .all<{ user: string; side: string; shares: number }>();
@@ -484,6 +499,71 @@ async function runTick(env: Env): Promise<void> {
         );
       }
     }
+  }
+  // Backfill: markets the BROWSER already resolved (auto-resolve,
+  // manual AI Resolve, or a manual YES/NO) record their verdict in D1
+  // via PATCH /api/markets, which now computes payouts itself — but
+  // rows resolved BEFORE that fix shipped have a verdict and no payout
+  // rows, and this tick's due query (resolved = 0) never sees them.
+  // So sweep resolved YES/NO markets that still have no payouts and
+  // compute them. INSERT OR IGNORE + the per-bettor aggregate make
+  // this safe to run every tick: a market already paid gets zero new
+  // rows and is skipped next time by the NOT EXISTS check. The
+  // winning-side-bets EXISTS matters too: a market where NOBODY bet
+  // the winning side can never have payouts, so without it those rows
+  // sit in the LIMIT window every tick and starve newer markets that
+  // do have winners to pay.
+  try {
+    const missing = await env.DB.prepare(
+      `SELECT market_id, verdict
+       FROM prediction_markets
+       WHERE resolved = 1 AND verdict IN ('yes', 'no')
+         AND NOT EXISTS (
+           SELECT 1 FROM prediction_payouts p
+           WHERE p.market_id = prediction_markets.market_id
+         )
+         AND EXISTS (
+           SELECT 1 FROM prediction_bets b
+           WHERE b.market_id = prediction_markets.market_id
+             AND b.side = prediction_markets.verdict
+         )
+       ORDER BY resolved_at ASC
+       LIMIT ?`,
+    )
+      .bind(PER_TICK_LIMIT)
+      .all<{ market_id: string; verdict: string }>();
+    for (const row of missing.results ?? []) {
+      const verdict = row.verdict === "yes" || row.verdict === "no" ? row.verdict : null;
+      if (!verdict) continue;
+      const bets = await env.DB.prepare(
+        `SELECT user, side, SUM(shares) AS shares
+         FROM prediction_bets
+         WHERE market_id = ? AND side = ?
+         GROUP BY user, side`,
+      )
+        .bind(row.market_id, verdict)
+        .all<{ user: string; side: string; shares: number }>();
+      let paid = 0;
+      for (const bet of bets.results ?? []) {
+        const inserted = await env.DB.prepare(
+          `INSERT OR IGNORE INTO prediction_payouts
+             (market_id, user, side, shares, payout_usdc, claimed, created_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?)`,
+        )
+          .bind(row.market_id, bet.user, bet.side, bet.shares, bet.shares, Date.now())
+          .run();
+        if ((inserted.meta?.changes ?? 0) === 1) paid += 1;
+      }
+      if (paid > 0) {
+        console.log(
+          `[betify-agent] backfilled payouts for ${row.market_id}: ${paid} winning bettor(s).`,
+        );
+      }
+    }
+  } catch (err) {
+    console.log(
+      `[betify-agent] payout backfill failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
   console.log(
     `[betify-agent] tick: ${rows.length} market(s) due, ${settled} settled (YES/NO), ${cancelled} cancelled.`,

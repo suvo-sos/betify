@@ -27,6 +27,21 @@ export interface ResolverResult {
   sources: string[];
 }
 
+/**
+ * One visible step of a resolver run — the user sees the whole run as a
+ * chat thread: what the agent says, the tools it calls, the tool
+ * responses (the actual sources), and the final verdict.
+ */
+export interface ResolverStep {
+  kind: "agent" | "tool" | "result" | "verdict";
+  text: string;
+  tool?: string;
+  query?: string;
+  sources?: { title: string; url: string; snippet: string }[];
+}
+
+export type ResolverStepCallback = (step: ResolverStep) => void;
+
 const FALLBACK: ResolverResult = {
   verdict: "cancel",
   reason: "Resolver could not verify the outcome.",
@@ -73,7 +88,21 @@ async function searchOnce(query: string, domain: string): Promise<SearchHit[]> {
   }
 }
 
-export async function resolveMarketWithAI(question: string): Promise<ResolverResult> {
+export async function resolveMarketWithAI(
+  question: string,
+  onStep?: ResolverStepCallback,
+): Promise<ResolverResult> {
+  const emit = (step: ResolverStep) => {
+    try {
+      onStep?.(step);
+    } catch {
+      // A broken listener must never break the run.
+    }
+  };
+  emit({
+    kind: "agent",
+    text: `I will check the outcome of: "${question}"`,
+  });
   // Three searches, one credible domain each, sequential — Firecrawl
   // 429s on rapid parallel calls.
   const searches = [
@@ -83,8 +112,28 @@ export async function resolveMarketWithAI(question: string): Promise<ResolverRes
   ];
   const seen = new Set<string>();
   const hits: SearchHit[] = [];
+  const perDomain: { domain: string; label: string; count: number }[] = [];
   for (const s of searches) {
+    const label =
+      s.domain === "cnn.com" ? "CNN" : s.domain === "nytimes.com" ? "NYT" : "Reuters";
+    emit({
+      kind: "tool",
+      tool: "web_search",
+      query: s.query,
+      text: `Searching ${label} (${s.domain}) for "${s.query}"`,
+    });
     const found = await searchOnce(s.query, s.domain);
+    perDomain.push({ domain: s.domain, label, count: found.length });
+    emit({
+      kind: "result",
+      tool: "web_search",
+      query: s.query,
+      text:
+        found.length > 0
+          ? `Found ${found.length} result${found.length === 1 ? "" : "s"} on ${label}`
+          : `No results on ${label}`,
+      sources: found.map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
+    });
     for (const h of found) {
       const key = h.url.toLowerCase().replace(/\/$/, "");
       if (seen.has(key)) continue;
@@ -93,7 +142,25 @@ export async function resolveMarketWithAI(question: string): Promise<ResolverRes
     }
   }
   const sources = hits.map((h) => h.url);
-  if (hits.length === 0) return FALLBACK;
+  // Multi-step verification, as its own visible step: real counts from
+  // the searches above — never invented agreement.
+  const total = hits.length;
+  emit({
+    kind: "agent",
+    text:
+      total === 0
+        ? "No sources found — nothing to verify against."
+        : `Verifying: found ${total} result${total === 1 ? "" : "s"} across ${perDomain
+            .map((d) => `${d.label} (${d.count})`)
+            .join(", ")} — checking they agree on the outcome…`,
+  });
+  if (hits.length === 0) {
+    emit({
+      kind: "verdict",
+      text: "Cancelled — Resolver could not verify the outcome.",
+    });
+    return FALLBACK;
+  }
 
   const context = hits
     .slice(0, 12)
@@ -105,6 +172,17 @@ export async function resolveMarketWithAI(question: string): Promise<ResolverRes
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25_000);
+  const fail = (result: ResolverResult): ResolverResult => {
+    emit({
+      kind: "verdict",
+      text: `Cancelled — ${result.reason}`,
+    });
+    return result;
+  };
+  emit({
+    kind: "agent",
+    text: "Weighing the evidence from the sources to declare the winner…",
+  });
   try {
     const res = await fetch(KILO_URL, {
       method: "POST",
@@ -123,16 +201,16 @@ export async function resolveMarketWithAI(question: string): Promise<ResolverRes
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return { ...FALLBACK, sources };
+    if (!res.ok) return fail({ ...FALLBACK, sources });
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string | null } }>;
     };
     const raw = data.choices?.[0]?.message?.content;
-    if (!raw || typeof raw !== "string") return { ...FALLBACK, sources };
+    if (!raw || typeof raw !== "string") return fail({ ...FALLBACK, sources });
     // Defensive parse: strip fences, then find the first JSON object.
     const cleaned = raw.replace(/```json|```/g, "").trim();
     const match = cleaned.match(/\{[\s\S]*\}/);
-    if (!match) return { ...FALLBACK, sources };
+    if (!match) return fail({ ...FALLBACK, sources });
     const parsed = JSON.parse(match[0]) as {
       verdict?: unknown;
       reason?: unknown;
@@ -142,7 +220,7 @@ export async function resolveMarketWithAI(question: string): Promise<ResolverRes
       parsed.verdict !== "no" &&
       parsed.verdict !== "cancel"
     ) {
-      return { ...FALLBACK, sources };
+      return fail({ ...FALLBACK, sources });
     }
     const reason =
       typeof parsed.reason === "string" && parsed.reason.trim()
@@ -150,9 +228,18 @@ export async function resolveMarketWithAI(question: string): Promise<ResolverRes
         : parsed.verdict === "cancel"
           ? "No clear outcome in the sources."
           : `Sources agree: ${parsed.verdict === "yes" ? "YES" : "NO"} won.`;
+    emit({
+      kind: "verdict",
+      text:
+        parsed.verdict === "yes"
+          ? `YES won — ${reason}`
+          : parsed.verdict === "no"
+            ? `NO won — ${reason}`
+            : `Cancelled — ${reason}`,
+    });
     return { verdict: parsed.verdict, reason, sources };
   } catch {
-    return { ...FALLBACK, sources };
+    return fail({ ...FALLBACK, sources });
   } finally {
     clearTimeout(timer);
   }

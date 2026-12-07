@@ -52,12 +52,14 @@ export async function POST(req: Request) {
 }
 
 /**
- * PATCH /api/markets { marketId, verdict } — marks a market resolved in
- * D1 once the Resolver has settled it (or cancelled it). verdict is
- * "yes" | "no" | "cancel". Returns { ok: true }.
+ * PATCH /api/markets { marketId, verdict, runTrace? } — marks a market
+ * resolved in D1 once the Resolver has settled it (or cancelled it).
+ * verdict is "yes" | "no" | "cancel". runTrace is the resolver run's
+ * steps as a JSON string, stored so the user can re-open the agent run
+ * later. Returns { ok: true }.
  */
 export async function PATCH(req: Request) {
-  let body: { marketId?: string; verdict?: string } = {};
+  let body: { marketId?: string; verdict?: string; runTrace?: string } = {};
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -68,19 +70,34 @@ export async function PATCH(req: Request) {
   if (!marketId || (verdict !== "yes" && verdict !== "no" && verdict !== "cancel")) {
     return NextResponse.json({ ok: false, error: "Missing marketId or invalid verdict" }, { status: 400 });
   }
+  const runTrace =
+    typeof body.runTrace === "string" && body.runTrace.length > 0
+      ? body.runTrace.slice(0, 100_000)
+      : null;
   const db = getDb();
   if (!db) {
     return NextResponse.json({ ok: false, error: "DB unavailable" }, { status: 503 });
   }
   try {
-    await db
-      .prepare(
-        `UPDATE prediction_markets
-         SET resolved = 1, verdict = ?, resolved_at = ?
-         WHERE market_id = ?`,
-      )
-      .bind(verdict, Date.now(), marketId)
-      .run();
+    if (runTrace !== null) {
+      await db
+        .prepare(
+          `UPDATE prediction_markets
+           SET resolved = 1, verdict = ?, resolved_at = ?, run_trace = ?
+           WHERE market_id = ?`,
+        )
+        .bind(verdict, Date.now(), runTrace, marketId)
+        .run();
+    } else {
+      await db
+        .prepare(
+          `UPDATE prediction_markets
+           SET resolved = 1, verdict = ?, resolved_at = ?
+           WHERE market_id = ?`,
+        )
+        .bind(verdict, Date.now(), marketId)
+        .run();
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("market resolve record failed", err);

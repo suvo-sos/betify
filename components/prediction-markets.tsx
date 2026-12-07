@@ -45,10 +45,38 @@ import {
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
 import { gatekeepMarket } from "@/lib/gatekeeper";
-import { resolveMarketWithAI, type ResolverResult } from "@/lib/resolver";
+import { resolveMarketWithAI, type ResolverResult, type ResolverStep } from "@/lib/resolver";
+import { ResolverRun } from "@/components/resolver-run";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 20_000; // public devnet RPC rate-limits: poll >= 15s
+
+// The Resolver waits this long after a market ends before it runs —
+// the outcome needs time to land in the news before the agent checks.
+const RESOLVE_DELAY_MS = 5 * 60 * 1000;
+
+/** True once the 5-minute wait after expiry has passed. */
+function resolveDue(expiresAtMs: number): boolean {
+  return Date.now() - expiresAtMs >= RESOLVE_DELAY_MS;
+}
+
+/** Parse a saved run_trace JSON string back into steps (null if none). */
+function parseRunTrace(raw: string | null): ResolverStep[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter(
+      (s): s is ResolverStep =>
+        typeof s === "object" &&
+        s !== null &&
+        typeof (s as { kind?: unknown }).kind === "string" &&
+        typeof (s as { text?: unknown }).text === "string",
+    );
+  } catch {
+    return null;
+  }
+}
 
 const DURATIONS: { label: string; secs: number }[] = [
   { label: "1 hour", secs: 3600 },
@@ -67,6 +95,7 @@ interface RecentEndedRow {
   resolved: boolean;
   verdict: string | null;
   resolvedAt: number | null;
+  runTrace: string | null;
 }
 
 /**
@@ -125,6 +154,35 @@ export function PredictionMarkets() {
   >(null);
   const aiResolvingRef = useRef<string | null>(null);
   aiResolvingRef.current = aiResolving;
+
+  // Visible agent runs: the Resolver's steps (agent text, tool calls,
+  // tool responses, verdict) keyed by market PDA, so each "Recently
+  // ended" row shows its own run live as the steps arrive. runOpen
+  // tracks which panels are expanded; runActive is the PDA whose run
+  // is currently in progress (manual or auto).
+  const [runSteps, setRunSteps] = useState<Record<string, ResolverStep[]>>({});
+  const [runOpen, setRunOpen] = useState<Record<string, boolean>>({});
+  const [runActive, setRunActive] = useState<string | null>(null);
+  const pushStep = useCallback((pda: string, step: ResolverStep) => {
+    setRunSteps((prev) => ({ ...prev, [pda]: [...(prev[pda] ?? []), step] }));
+    setRunOpen((prev) => ({ ...prev, [pda]: true }));
+  }, []);
+  // Persist a finished run in D1 so the user can re-open it later from
+  // "Recently ended". Fire-and-forget — a failed write never blocks.
+  const saveRunTrace = useCallback(
+    (pda: string, verdict: "yes" | "no" | "cancel", steps: ResolverStep[]) => {
+      void fetch("/api/markets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketId: pda,
+          verdict,
+          runTrace: JSON.stringify(steps),
+        }),
+      }).catch(() => undefined);
+    },
+    [],
+  );
 
   // Auto-resolve: when a market you created expires while you are on
   // this page, the Resolver settles it by itself — no tap needed.
@@ -461,23 +519,30 @@ export function PredictionMarkets() {
   async function aiResolve(market: LiveMarket) {
     const pda = market.pda.toBase58();
     setAiResolving(pda);
+    setRunActive(pda);
     setAiResult(null);
     setActionError(null);
+    // The run's steps, collected live so the "Recently ended" row shows
+    // the agent working, and saved to D1 at the end so the user can
+    // re-open the run later.
+    const steps: ResolverStep[] = [];
+    setRunSteps((prev) => ({ ...prev, [pda]: [] }));
     try {
-      const result = await resolveMarketWithAI(market.name);
+      const result = await resolveMarketWithAI(market.name, (step) => {
+        steps.push(step);
+        pushStep(pda, step);
+      });
       setAiResult({ ...result, pda });
       if (result.verdict === "yes" || result.verdict === "no") {
         await resolve(market, result.verdict);
       }
-      // Record the outcome in D1 so the market never re-appears as
-      // unresolved, and refresh the "Recently ended" section.
-      await fetch("/api/markets", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ marketId: pda, verdict: result.verdict }),
-      }).catch(() => undefined);
+      // Record the outcome + the full run in D1 so the market never
+      // re-appears as unresolved, and refresh the "Recently ended"
+      // section.
+      saveRunTrace(pda, result.verdict, steps);
     } finally {
       setAiResolving(null);
+      setRunActive(null);
       void loadRecentEnded();
     }
   }
@@ -498,6 +563,10 @@ export function PredictionMarkets() {
     if (burner.balances !== null && burner.balances.sol < 0.005) return;
     const candidates = marketsRef.current.filter((m) => {
       if (m.account.resolved || !m.state.expired) return false;
+      // The agent waits 5 minutes after expiry before it runs — the
+      // outcome needs time to land in the news first. Too soon and
+      // the market is skipped this poll and picked up later.
+      if (!resolveDue(m.account.endTs.toNumber() * 1000)) return false;
       if (!m.account.authority.equals(burnerPublicKey)) return false;
       const pda = m.pda.toBase58();
       if (autoResolvedRef.current.has(pda)) return false;
@@ -514,8 +583,14 @@ export function PredictionMarkets() {
       for (const market of candidates) {
         const pda = market.pda.toBase58();
         autoResolvedRef.current.add(pda);
+        const steps: ResolverStep[] = [];
+        setRunSteps((prev) => ({ ...prev, [pda]: [] }));
+        setRunActive(pda);
         try {
-          const result = await resolveMarketWithAI(market.name);
+          const result = await resolveMarketWithAI(market.name, (step) => {
+            steps.push(step);
+            pushStep(pda, step);
+          });
           setAiResult({ ...result, pda });
           if (result.verdict === "yes" || result.verdict === "no") {
             await resolve(market, result.verdict);
@@ -524,18 +599,23 @@ export function PredictionMarkets() {
             autoCancelledRef.current.add(pda);
             setAutoCancelled((n) => n + 1);
           }
+          // Save the run so the user can re-open it from
+          // "Recently ended" (also marks the market resolved in D1).
+          saveRunTrace(pda, result.verdict, steps);
         } catch {
           // One market failing must not block the rest; the manual
           // AI Resolve button stays as the fallback. Allow a retry on
           // the next poll by dropping it from the handled set.
           autoResolvedRef.current.delete(pda);
+        } finally {
+          setRunActive(null);
         }
       }
     } finally {
       autoRunningRef.current = false;
       setAutoChecking(false);
     }
-  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve]);
+  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve, pushStep, saveRunTrace]);
 
   /**
    * DB auto-resolve: fetchLiveMarkets filters OUT expired markets, so a
@@ -573,12 +653,23 @@ export function PredictionMarkets() {
         if (autoResolvedRef.current.has(pdaStr)) continue;
         if (autoCancelledRef.current.has(pdaStr)) continue;
         if (aiResolvingRef.current === pdaStr) continue;
+        // 5-minute wait after expiry — the outcome needs time to land
+        // in the news. Too soon and the market is left for a later
+        // pass (not marked handled, so it is retried).
+        if (!resolveDue(row.expiresAt)) continue;
         autoResolvedRef.current.add(pdaStr);
-        const markDb = (verdict: "yes" | "no" | "cancel") => {
+        const markDb = (
+          verdict: "yes" | "no" | "cancel",
+          steps?: ResolverStep[],
+        ) => {
           void fetch("/api/markets", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ marketId: pdaStr, verdict }),
+            body: JSON.stringify({
+              marketId: pdaStr,
+              verdict,
+              ...(steps ? { runTrace: JSON.stringify(steps) } : {}),
+            }),
           }).catch((e) => console.error("mark market resolved failed", e));
         };
         try {
@@ -620,16 +711,26 @@ export function PredictionMarkets() {
             setAutoCancelled((n) => n + 1);
             continue;
           }
-          const result = await resolveMarketWithAI(row.question);
-          setAiResult({ ...result, pda: pdaStr });
-          if (result.verdict === "yes" || result.verdict === "no") {
-            await resolve(market, result.verdict);
-            markDb(result.verdict);
-            setAutoSettled((n) => n + 1);
-          } else {
-            autoCancelledRef.current.add(pdaStr);
-            markDb("cancel");
-            setAutoCancelled((n) => n + 1);
+          const steps: ResolverStep[] = [];
+          setRunSteps((prev) => ({ ...prev, [pdaStr]: [] }));
+          setRunActive(pdaStr);
+          try {
+            const result = await resolveMarketWithAI(row.question, (step) => {
+              steps.push(step);
+              pushStep(pdaStr, step);
+            });
+            setAiResult({ ...result, pda: pdaStr });
+            if (result.verdict === "yes" || result.verdict === "no") {
+              await resolve(market, result.verdict);
+              markDb(result.verdict, steps);
+              setAutoSettled((n) => n + 1);
+            } else {
+              autoCancelledRef.current.add(pdaStr);
+              markDb("cancel", steps);
+              setAutoCancelled((n) => n + 1);
+            }
+          } finally {
+            setRunActive(null);
           }
         } catch {
           // One market failing must not block the rest; the manual
@@ -643,7 +744,7 @@ export function PredictionMarkets() {
       setAutoChecking(false);
     }
     return true;
-  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve]);
+  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve, pushStep]);
 
   // DB auto-resolve trigger: once per mount, after the market list has
   // loaded and the burner wallet is ready. If the live-list pass is
@@ -863,6 +964,21 @@ export function PredictionMarkets() {
                 hour: "numeric",
                 minute: "2-digit",
               });
+              // The agent waits 5 minutes after expiry before it runs.
+              // While inside that window, show the countdown instead of
+              // "Waiting for AI to decide".
+              const waitMs = row.expiresAt + RESOLVE_DELAY_MS - Date.now();
+              const waitMin = Math.max(1, Math.ceil(waitMs / 60000));
+              // The run to show for this row: the live run from this
+              // session if there is one, else the saved run from D1.
+              const liveSteps = runSteps[pda] ?? [];
+              const savedSteps = parseRunTrace(row.runTrace);
+              const stepsToShow =
+                liveSteps.length > 0 ? liveSteps : savedSteps;
+              const showRun =
+                runOpen[pda] === true &&
+                stepsToShow !== null &&
+                stepsToShow.length > 0;
               return (
                 <Card key={pda} className="py-0">
                   <CardContent className="px-4 py-3.5">
@@ -882,27 +998,49 @@ export function PredictionMarkets() {
                               ? "NO won"
                               : "Cancelled"}
                         </Badge>
+                      ) : waitMs > 0 ? (
+                        <Badge variant="outline">
+                          AI will decide in {waitMin} min
+                        </Badge>
                       ) : (
                         <Badge variant="outline">Waiting for AI to decide</Badge>
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-muted-foreground">Ended {ended}</span>
-                      {!row.resolved && isOwn ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-8"
-                          disabled={aiResolving === pda}
-                          onClick={() => void aiResolveDbRow(row)}
-                        >
-                          {aiResolving === pda ? (
-                            <Loader2Icon className="size-4 animate-spin" />
-                          ) : null}
-                          {aiResolving === pda ? "AI is deciding…" : "AI Resolve"}
-                        </Button>
-                      ) : null}
+                      <div className="flex items-center gap-2">
+                        {stepsToShow !== null && stepsToShow.length > 0 ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8"
+                            onClick={() =>
+                              setRunOpen((prev) => ({ ...prev, [pda]: !prev[pda] }))
+                            }
+                          >
+                            {showRun ? "Hide agent run" : "View agent run"}
+                          </Button>
+                        ) : null}
+                        {!row.resolved && isOwn ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-8"
+                            disabled={aiResolving === pda}
+                            onClick={() => void aiResolveDbRow(row)}
+                          >
+                            {aiResolving === pda ? (
+                              <Loader2Icon className="size-4 animate-spin" />
+                            ) : null}
+                            {aiResolving === pda ? "AI is deciding…" : "AI Resolve"}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
+                    {showRun && stepsToShow ? (
+                      <ResolverRun steps={stepsToShow} running={runActive === pda} />
+                    ) : null}
                   </CardContent>
                 </Card>
               );

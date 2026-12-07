@@ -9,6 +9,7 @@ interface RecentRow {
   resolved: number;
   verdict: string | null;
   resolved_at: number | null;
+  run_trace: string | null;
 }
 
 /**
@@ -16,9 +17,10 @@ interface RecentRow {
  * creator made whose expires_at is in the past, most recent first
  * (default 10, max 20). Includes resolved ones with their verdict, so
  * the "Recently ended" section can show YES won / NO won / Cancelled
- * next to markets still waiting for the AI. Returns
+ * next to markets still waiting for the AI. runTrace is the saved
+ * resolver run (JSON steps) when one was stored. Returns
  * { markets: [{ marketId, question, creator, expiresAt, resolved,
- *   verdict, resolvedAt }] }.
+ *   verdict, resolvedAt, runTrace }] }.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -35,7 +37,7 @@ export async function GET(req: Request) {
   try {
     const res = await db
       .prepare(
-        `SELECT market_id, question, creator, expires_at, resolved, verdict, resolved_at
+        `SELECT market_id, question, creator, expires_at, resolved, verdict, resolved_at, run_trace
          FROM prediction_markets
          WHERE creator = ? AND expires_at <= ?
          ORDER BY expires_at DESC
@@ -51,6 +53,7 @@ export async function GET(req: Request) {
       resolved: r.resolved === 1,
       verdict: r.verdict,
       resolvedAt: r.resolved_at,
+      runTrace: r.run_trace,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

@@ -190,10 +190,14 @@ export function formatTimeLeft(secondsLeft: number): string {
   if (secondsLeft <= 0) return "ended";
   const h = Math.floor(secondsLeft / 3600);
   const m = Math.floor((secondsLeft % 3600) / 60);
-  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h left`;
-  if (h > 0) return `${h}h ${m}m left`;
-  if (m > 0) return `${m}m left`;
-  return `${secondsLeft}s left`;
+  const s = secondsLeft % 60;
+  // Seconds are always included, so the displayed timer visibly changes
+  // every second — without them it only moved once a minute (or once an
+  // hour for day-long markets) even though the clock was ticking.
+  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h ${m}m ${s}s left`;
+  if (h > 0) return `${h}h ${m}m ${s}s left`;
+  if (m > 0) return `${m}m ${s}s left`;
+  return `${s}s left`;
 }
 
 /**

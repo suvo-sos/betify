@@ -36,6 +36,12 @@ import { HugeIcon } from "@/components/huge-icon";
 import { toggleBoardPin, useBoardPlaced } from "@/lib/board";
 import { useTouchLayout } from "@/lib/use-touch-layout";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
+import { useWallet } from "@solana/wallet-adapter-react";
+import {
+  placePaperPredictionTrade,
+  useBetifyPaper,
+  type PaperPredictionTrade,
+} from "@/lib/betify-paper";
 import {
   fetchLiveMarkets,
   fetchPositions,
@@ -50,10 +56,6 @@ import {
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
 import { gatekeepMarket } from "@/lib/gatekeeper";
-import {
-  upcomingFeatured,
-  type FeaturedPrediction,
-} from "@/lib/featured-predictions";
 import { resolveMarketWithAI, type ResolverResult, type ResolverStep } from "@/lib/resolver";
 import { ResolverRun } from "@/components/resolver-run";
 import { cn } from "@/lib/utils";
@@ -194,6 +196,9 @@ export function PredictionMarkets({
   onFocusConsumed?: () => void;
 } = {}) {
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
+  // Real wallet (adapter) — paper trading only shows when this is false.
+  const { connected } = useWallet();
+  const paper = useBetifyPaper();
   const [boardPlaced, setBoardPlaced] = useBoardPlaced();
   const isTouchLayout = useTouchLayout();
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
@@ -217,6 +222,8 @@ export function PredictionMarkets({
   const [tradeBusy, setTradeBusy] = useState(false);
   const [tradeError, setTradeError] = useState<string | null>(null);
   const [tradeSig, setTradeSig] = useState<string | null>(null);
+  const [paperBusy, setPaperBusy] = useState(false);
+  const [paperPlaced, setPaperPlaced] = useState<PaperPredictionTrade | null>(null);
 
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -233,27 +240,6 @@ export function PredictionMarkets({
   // when it says no.
   const [gateChecking, setGateChecking] = useState(false);
   const [gateRejection, setGateRejection] = useState<string | null>(null);
-
-  // Featured predictions (real news events) — opening the create dialog
-  // from one pre-fills the question and the duration until its end time.
-  // featuredDuration holds a one-off duration (seconds) when the time
-  // until the event is not one of the standard DURATIONS.
-  const [featuredDuration, setFeaturedDuration] = useState<number | null>(null);
-  const featured = useMemo(() => upcomingFeatured(), []);
-  function openFeaturedCreate(pred: FeaturedPrediction) {
-    const secs = Math.max(
-      300,
-      Math.floor((Date.parse(pred.endsAt) - Date.now()) / 1000),
-    );
-    setQuestion(pred.question);
-    setDurationSecs(secs);
-    setFeaturedDuration(DURATIONS.some((d) => d.secs === secs) ? null : secs);
-    setCreateError(null);
-    setCreateSig(null);
-    setCreateMarketId(null);
-    setGateRejection(null);
-    setCreateOpen(true);
-  }
 
   // Claim / resolve
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -615,6 +601,34 @@ export function PredictionMarkets({
       setTradeError(e instanceof Error ? e.message : String(e));
     } finally {
       setTradeBusy(false);
+    }
+  }
+
+  // Paper bet on the selected market — the easy path when no real wallet
+  // is connected (no SOL needed). Same math as Belief's placePaper:
+  // tokens come from the live pm-AMM quote, entry price is the YES %.
+  // The trade lands in localStorage, so it shows in Positions at once
+  // (useBetifyPaper listens for the change event there).
+  function placePaperTrade() {
+    if (!selected || !quote || amountRaw <= 0) return;
+    setPaperBusy(true);
+    setTradeError(null);
+    try {
+      const trade = placePaperPredictionTrade({
+        pda: selected.pda.toBase58(),
+        name: selected.name,
+        side: tradeSide,
+        amountUsdc: amountRaw / 1e6,
+        tokens: quote.out / 1e6,
+        entryPricePct: selected.state.price * 100,
+        source: "manual",
+      });
+      setPaperPlaced(trade);
+      paper.refresh();
+    } catch (e) {
+      setTradeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPaperBusy(false);
     }
   }
 
@@ -1104,8 +1118,11 @@ export function PredictionMarkets({
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
       <div className="mx-auto w-full max-w-2xl">
-        {/* Burner wallet — the devnet test wallet that signs trades. */}
-        <Card className="mb-3 py-0">
+        {/* Burner wallet — the devnet test wallet that signs trades.
+            Only for real-wallet users: paper traders never need it, and
+            the faucet cap just shows them a confusing error. */}
+        {connected && (
+          <Card className="mb-3 py-0">
           <CardContent className="flex items-center gap-3 px-4 py-3">
             <HugeIcon icon={Wallet01Icon} size={20} className="shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
@@ -1146,53 +1163,7 @@ export function PredictionMarkets({
               </Button>
             )}
           </CardContent>
-        </Card>
-
-        {/* Featured predictions — real America/Europe news events with
-            real end times. Each one opens the create dialog pre-filled,
-            so it becomes a real on-chain market when created. */}
-        {featured.length > 0 && (
-          <div className="mb-5">
-            <div className="mb-2 flex items-center gap-2 px-1">
-              <h2 className="flex-1 text-base font-bold">Featured predictions</h2>
-            </div>
-            <div className="flex flex-col gap-2">
-              {featured.map((pred) => (
-                <Card key={pred.question} className="py-0">
-                  <CardContent className="flex items-center gap-3 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium leading-snug">
-                        {pred.question}
-                      </p>
-                      <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                        <span>{pred.category}</span>
-                        <span aria-hidden>·</span>
-                        <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
-                        <span>
-                          ends{" "}
-                          {new Date(pred.endsAt).toLocaleString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            hour: "numeric",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="shrink-0"
-                      onClick={() => openFeaturedCreate(pred)}
-                    >
-                      <HugeIcon icon={PlusSignIcon} size={14} />
-                      Create market
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </div>
+          </Card>
         )}
 
         {/* Header row — wraps on phones: title + badge on one line,
@@ -1289,6 +1260,7 @@ export function PredictionMarkets({
                           setTradeAmount("5");
                           setTradeError(null);
                           setTradeSig(null);
+                          setPaperPlaced(null);
                         }}
                       >
                         Trade
@@ -1777,12 +1749,56 @@ export function PredictionMarkets({
                     </a>
                   </p>
                 ) : null}
+                {/* On-chain trade — only when a real wallet is connected.
+                    With no wallet the dialog is paper-only: no dead Buy
+                    button, no faucet/SOL error in the way. */}
+                {connected && (
+                  <>
                 {burnerReady && burner.balances && burner.balances.sol < 0.005 ? (
                   <p className="text-sm text-amber-600">
                     No SOL for fees — your test wallet has {burner.balances.sol.toFixed(3)} SOL
                     and the faucet hit its daily cap (retry in ~5h). On-chain trades will fail
                     until SOL arrives.
                   </p>
+                ) : null}
+                {/* Paper bet — the easy path with no real wallet connected:
+                    no SOL needed, one tap, and the bet shows in Positions.
+                    Hidden once a real wallet is connected. */}
+                {!connected ? (
+                  <>
+                    <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm">
+                      <span className="text-muted-foreground">Paper balance</span>
+                      <span className="font-semibold tabular-nums">
+                        {paper.paperUsdc.toFixed(2)} mUSDC
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      className="h-11"
+                      disabled={
+                        !quote ||
+                        paperBusy ||
+                        amountRaw <= 0 ||
+                        amountRaw / 1e6 > paper.paperUsdc
+                      }
+                      onClick={() => void placePaperTrade()}
+                    >
+                      {paperBusy ? (
+                        <Loader2Icon className="size-4 animate-spin" />
+                      ) : null}
+                      {amountRaw / 1e6 > paper.paperUsdc
+                        ? "Not enough paper mUSDC"
+                        : `Bet ${amountRaw / 1e6} paper mUSDC on ${tradeSide === "yes" ? "YES" : "NO"}`}
+                    </Button>
+                    {paperPlaced ? (
+                      <p className="text-sm text-emerald-600">
+                        Paper bet placed — ~
+                        {formatUsdcRaw(paperPlaced.tokens * 1_000_000)}{" "}
+                        {paperPlaced.side === "yes" ? "YES" : "NO"} tokens.
+                        See it in Positions.
+                      </p>
+                    ) : null}
+                  </>
                 ) : null}
                 <Button
                   type="button"
@@ -1808,6 +1824,8 @@ export function PredictionMarkets({
                 <p className="text-center text-xs text-muted-foreground">
                   Real on-chain trade on Solana devnet — play money, no real value.
                 </p>
+                  </>
+                )}
               </div>
             ) : null}
           </DialogContent>
@@ -1855,22 +1873,6 @@ export function PredictionMarkets({
                         {d.label}
                       </SelectItem>
                     ))}
-                    {featuredDuration !== null && (
-                      <SelectItem
-                        key={featuredDuration}
-                        value={String(featuredDuration)}
-                      >
-                        Until{" "}
-                        {new Date(
-                          Date.now() + featuredDuration * 1000,
-                        ).toLocaleString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </SelectItem>
-                    )}
                   </SelectContent>
                 </Select>
               </div>

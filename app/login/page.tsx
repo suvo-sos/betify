@@ -20,7 +20,10 @@ import { HeroField, useReducedMotion } from "@/components/hero-field";
  */
 
 const TITLE_LINES = ["Your belief.", "Your bet."];
-const TAGLINE = "Type a belief. Get a market. Bet on Solana.";
+const TAG_LINES = [
+  "Put your money where your mouth is.",
+  "Bet on what you believe, and win when you're right.",
+];
 
 export default function Login() {
   const router = useRouter();
@@ -94,9 +97,9 @@ export default function Login() {
           <img
             src="/betify-mark-white.svg"
             alt=""
-            className="h-6 w-6"
+            className="h-9 w-9"
           />
-          <span className="text-lg font-extrabold leading-6 tracking-tight text-white">
+          <span className="text-2xl font-extrabold leading-7 tracking-tight text-white">
             Betify
           </span>
         </div>
@@ -133,17 +136,27 @@ export default function Login() {
           ))}
         </h1>
         <p className="tt-hero-tagline">
-          <span className="tt-hero-tag-line" style={{ "--i": 0 } as React.CSSProperties}>
-            {TAGLINE}
-          </span>
+          {TAG_LINES.map((line, li) => (
+            <span
+              key={li}
+              className="tt-hero-tag-line"
+              style={{ "--i": li } as React.CSSProperties}
+            >
+              {line}
+            </span>
+          ))}
         </p>
 
         <div className="tt-hero-ctas mt-32 flex w-full max-w-md flex-row items-center gap-3">
+          {/* From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/rude-bear-14
+              MIT License, Copyright (c) adamgiebl (Adam Giebl)
+              Hover: the inset shadow sweeps up to fill the button (0.5s) with the
+              Betify lime (#ACEF3E); the label is dark so it stays readable. */}
           <Button
             type="button"
             size="lg"
             onClick={() => setPickerOpen(true)}
-            className="h-14 flex-1 gap-2 rounded-full bg-white text-lg font-bold text-[#2391FF] shadow-lg hover:bg-white/90"
+            className="h-14 flex-1 gap-2 rounded-full border-0 bg-white text-lg font-bold text-[#0c0e13] shadow-[inset_0_0_0_0_#ACEF3E] transition-[color,box-shadow] duration-500 ease-out hover:bg-white hover:text-[#0c0e13] hover:shadow-[inset_0_-100px_0_0_#ACEF3E] active:scale-90"
           >
             <HugeIcon icon={Wallet01Icon} size={20} />
             Connect Wallet
@@ -152,7 +165,7 @@ export default function Login() {
             type="button"
             size="lg"
             onClick={enter}
-            className="h-14 w-auto shrink-0 gap-1.5 rounded-full bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-lg"
+            className="h-14 w-auto shrink-0 gap-1.5 rounded-full border-0 bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-[inset_0_0_0_0_#ffffff] transition-[color,box-shadow] duration-500 ease-out hover:bg-[#ACEF3E] hover:text-[#0c0e13] hover:shadow-[inset_0_-100px_0_0_#ffffff] active:scale-90"
           >
             Skip
             <HugeIcon icon={FastForwardIcon} size={18} />

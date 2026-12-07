@@ -158,12 +158,6 @@ export function CoinSearch({
           />
           <kbd className="hidden shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground sm:inline-block">ESC</kbd>
         </div>
-        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-          <span className="text-xs text-muted-foreground">
-            {searching ? "Searching…" : `${results.length} result${results.length === 1 ? "" : "s"}`}
-          </span>
-          {searching && <span className="text-xs text-muted-foreground">· live</span>}
-        </div>
         <ul className="max-h-[50vh] overflow-y-auto py-1">
           {results.length === 0 && !searching && (
             <li className="px-4 py-6 text-center text-sm text-muted-foreground">No coins match “{query}”.</li>

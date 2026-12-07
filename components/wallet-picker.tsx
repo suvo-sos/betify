@@ -8,6 +8,7 @@ import {
   CheckmarkCircle02Icon,
   Download01Icon,
   Loading03Icon,
+  Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { Card, CardContent } from "@/components/ui/card";
 import { HugeIcon } from "@/components/huge-icon";
@@ -102,9 +103,12 @@ export function WalletPicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="rounded-3xl p-7 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Connect a wallet</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            <HugeIcon icon={Wallet01Icon} size={22} />
+            Connect a wallet
+          </DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-2">
           {sorted.map((w) => {

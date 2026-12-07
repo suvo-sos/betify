@@ -399,25 +399,22 @@ export default function Home() {
 
   return (
     <main className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex h-[53px] shrink-0 items-center gap-1.5 border-b border-border px-2 sm:gap-2 sm:px-3">
-        <button
-          type="button"
-          aria-label="Open menu"
-          title="Menu"
-          onClick={() => setMenuOpen(true)}
-          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary lg:inline-flex"
-        >
-          <HugeIcon icon={LayoutAlignRightIcon} size={18} />
-        </button>
-        <button
-          type="button"
-          aria-label="Open paper trading"
-          title="Paper trading"
-          onClick={() => setView("positions")}
-          className="hidden h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-xs font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-100 lg:inline-flex"
-        >
-          {fmtUsdShort(paperTotalUsd)}
-        </button>
+      <header className="flex h-[53px] shrink-0 items-center gap-1.5 border-b border-foreground/20 px-2 sm:gap-2 sm:px-3">
+        <div className="hidden shrink-0 items-center gap-0.5 lg:flex">
+          <button
+            type="button"
+            aria-label="Open menu"
+            title="Menu"
+            onClick={() => setMenuOpen(true)}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-secondary"
+          >
+            <HugeIcon icon={LayoutAlignRightIcon} size={18} />
+          </button>
+          <span aria-hidden="true" className="shrink-0 text-base font-light text-muted-foreground/70">/</span>
+          <span className="shrink-0 text-base font-semibold">
+            {currentView.label}
+          </span>
+        </div>
         <div className="ml-auto hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
           {view === "home" && (
             <CoinSearch onAdd={addCoin} trigger={homeSearchBar("w-56")} />
@@ -437,42 +434,24 @@ export default function Home() {
           {view === "news" && newsControl}
           <button
             type="button"
-            aria-label="Search and commands"
-            title="Search (Ctrl+K)"
-            onClick={() => setCmdOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={Search01Icon} size={18} />
-          </button>
-          <button
-            type="button"
-            aria-label="Open AI assistant"
-            title="AI assistant"
-            onClick={() => setAiOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={AiChat02Icon} size={18} />
-          </button>
-          <button
-            type="button"
-            aria-label="Open settings"
-            title="Settings"
-            onClick={() => setSettingsOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={Settings01Icon} size={18} />
-          </button>
-          <button
-            type="button"
             aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-secondary"
           >
             {mounted ? (
               <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={18} />
             ) : (
               <span className="h-4 w-4" />
             )}
+          </button>
+          <button
+            type="button"
+            aria-label="Open paper trading"
+            title="Paper trading"
+            onClick={() => setView("positions")}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-900 bg-zinc-900 px-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 dark:border-zinc-300 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+          >
+            {fmtUsdShort(paperTotalUsd)}
           </button>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
@@ -662,11 +641,19 @@ export default function Home() {
 
       <AiSidebar open={aiOpen} onOpenChange={setAiOpen} hideTrigger attachment={aiAttachment} onClearAttachment={() => setAiAttachment(null)} />
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <SheetContent side="left" className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
-          <SheetHeader className="shrink-0 border-b px-4 py-3.5">
-            <SheetTitle className={cn(spaceGrotesk.className, "flex items-center gap-2 text-[1.3rem] font-bold tracking-tight")}>
+        <SheetContent side="left" showCloseButton={false} className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
+          <SheetHeader className="flex h-[53px] shrink-0 items-center border-b px-4 py-0">
+            <SheetTitle className={cn(spaceGrotesk.className, "flex w-full translate-y-1.5 items-center gap-2 text-[1.3rem] font-bold tracking-tight")}>
               <img src="/betify-mark-blue.svg" alt="" className="h-6 w-6" />
               Betify
+              <button
+                type="button"
+                aria-label="Close menu"
+                onClick={() => setMenuOpen(false)}
+                className="-mr-2 ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <HugeIcon icon={LayoutAlignRightIcon} size={18} />
+              </button>
             </SheetTitle>
           </SheetHeader>
           <ScrollArea className="min-h-0 flex-1">
@@ -678,7 +665,7 @@ export default function Home() {
                     key={v.id}
                     type="button"
                     variant={view === v.id ? "secondary" : "ghost"}
-                    className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
+                    className="h-[3.25rem] justify-start gap-3 rounded-xl px-3 text-[1.1375rem]"
                     onClick={() => {
                       setView(v.id);
                       setMenuOpen(false);
@@ -695,7 +682,7 @@ export default function Home() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
+                  className="h-[3.25rem] justify-start gap-3 rounded-xl px-3 text-[1.1375rem]"
                   onClick={() => {
                     setAiOpen(true);
                     setMenuOpen(false);
@@ -707,7 +694,7 @@ export default function Home() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-[3.25rem] justify-start gap-3 px-3 text-[1.1375rem]"
+                  className="h-[3.25rem] justify-start gap-3 rounded-xl px-3 text-[1.1375rem]"
                   onClick={() => {
                     setSettingsOpen(true);
                     setMenuOpen(false);
@@ -722,7 +709,7 @@ export default function Home() {
               <Button
                 type="button"
                 variant="outline"
-                className="h-[3.25rem] w-full justify-between px-3 text-[1.1375rem]"
+                className="h-[3.25rem] w-full justify-between rounded-xl px-3 text-[1.1375rem]"
                 onClick={() => {
                   setView("positions");
                   setMenuOpen(false);
@@ -767,7 +754,7 @@ export default function Home() {
             ) : (
               <Button
                 type="button"
-                className="h-10 w-full"
+                className="h-10 w-full rounded-xl"
                 onClick={() => {
                   setMenuOpen(false);
                   setPickerOpen(true);

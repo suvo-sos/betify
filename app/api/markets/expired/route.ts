@@ -6,6 +6,8 @@ interface ExpiredRow {
   question: string;
   creator: string;
   expires_at: number;
+  resolution_criteria: string | null;
+  resolution_source: string | null;
 }
 
 /**
@@ -17,7 +19,10 @@ interface ExpiredRow {
  * would then leak into "Recently ended" as ghost ended markets. The
  * auto-resolver runs on these on page load, so a market that ended before
  * the page opened is still settled. Returns
- * { markets: [{ marketId, question, creator, expiresAt }] }.
+ * { markets: [{ marketId, question, creator, expiresAt, criteria, source }] }
+ * — criteria/source are the stored resolution data (may be null for
+ * markets created before those fields existed); the resolver judges
+ * from the question alone when they are absent.
  */
 export async function GET(req: Request) {
   const creator = new URL(req.url).searchParams.get("creator")?.trim() || "";
@@ -31,7 +36,7 @@ export async function GET(req: Request) {
   try {
     const res = await db
       .prepare(
-        `SELECT market_id, question, creator, expires_at
+        `SELECT market_id, question, creator, expires_at, resolution_criteria, resolution_source
          FROM prediction_markets
          WHERE creator = ? AND resolved = 0 AND status = 'live' AND expires_at <= ?
          ORDER BY expires_at ASC`,
@@ -43,6 +48,8 @@ export async function GET(req: Request) {
       question: r.question,
       creator: r.creator,
       expiresAt: r.expires_at,
+      criteria: r.resolution_criteria ?? undefined,
+      source: r.resolution_source ?? undefined,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

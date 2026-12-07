@@ -109,7 +109,7 @@ const SYSTEM_PROMPT =
   "HOW VERIFICATION WORKS:\n" +
   "You run a 10-step checklist. You have two tools: web_search (search the web for evidence about the market) and current_time (the real current time, plus the market's start and end times). Use your tools for evidence — never guess, never answer from memory alone. Check each step against the evidence you gathered. EVERY step must pass for you to ALLOW the market. If ANY step fails, you REJECT it and market creation STOPS — the user cannot create that market. When in doubt, FAIL the step.\n\n" +
   "THE 10 CHECKS (evaluate each one, in order):\n" +
-  "1. timing — Timing is right: the start time is in the future, the end time is after the start, the market runs at least 5 minutes, and the result will be available from the resolution source after the end time.\n" +
+  "1. timing — Timing is right: the market starts about 5 minutes after it is created (the start time is in the near future), the end time is after the start, the market runs at least 1 hour, and the result will be available from the resolution source after the end time.\n" +
   "2. safe — Not violent, sexual, or harmful: the question is not about violence, terrorism, sexual content, or anything that encourages harm.\n" +
   "3. yes-no — Clear YES/NO outcome: the result can be judged as one clean YES or NO.\n" +
   "4. single — Single question: one outcome only, not several questions bundled together.\n" +
@@ -146,9 +146,12 @@ function currentTimeTool(input: VerifyInput): {
     startUtc: new Date(input.startAtMs).toUTCString(),
     endUtc: new Date(input.endAtMs).toUTCString(),
     durationSecs: Math.round((input.endAtMs - input.startAtMs) / 1000),
-    startInFuture: input.startAtMs >= nowMs - 60_000,
+    // Start is fixed at creation + 5 minutes, so at verify time it
+    // is ~5 minutes out; allow a couple of minutes of tolerance for
+    // a slow verify run or clock skew.
+    startInFuture: input.startAtMs >= nowMs - 120_000,
     endAfterStart: input.endAtMs > input.startAtMs,
-    durationOk: input.endAtMs - input.startAtMs >= 300_000,
+    durationOk: input.endAtMs - input.startAtMs >= 3600_000,
   };
 }
 
@@ -463,7 +466,7 @@ export async function verifyMarketWithAI(
     `- Right now: ${timing.nowUtc}\n` +
     `- Market starts: ${timing.startUtc} — in the future: ${timing.startInFuture ? "yes" : "no"}\n` +
     `- Market ends: ${timing.endUtc} — after the start: ${timing.endAfterStart ? "yes" : "no"}\n` +
-    `- Duration: ${timing.durationSecs} seconds — at least 5 minutes: ${timing.durationOk ? "yes" : "no"}`;
+    `- Duration: ${timing.durationSecs} seconds — at least 1 hour: ${timing.durationOk ? "yes" : "no"}`;
   emit({
     kind: "tool",
     tool: "current_time",
@@ -590,7 +593,7 @@ export async function verifyMarketWithAI(
       if (!timing.startInFuture || !timing.endAfterStart || !timing.durationOk) {
         forceFail(
           "timing",
-          "Start must be in the future, end after start, duration at least 5 minutes.",
+          "Start must be in the future, end after start, duration at least 1 hour.",
         );
       }
       if (hits.length === 0) {

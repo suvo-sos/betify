@@ -272,6 +272,11 @@ export function BeliefAgent({
     if (!burner.client) return;
     const name = createQuestion;
     if (!name) return;
+    // Minimum market duration is 1 hour — nothing shorter.
+    if (durationSecs < 3600) {
+      setCreateError("Minimum 1 hour.");
+      return;
+    }
     setCreateBusy(true);
     setCreateError(null);
     setCreateSig(null);
@@ -680,7 +685,7 @@ export function BeliefAgent({
               <label className="mb-1 block text-xs font-medium text-muted-foreground">Duration</label>
               <Select
                 value={String(durationSecs)}
-                onValueChange={(v) => setDurationSecs(Number(v))}
+                onValueChange={(v) => setDurationSecs(Math.max(3600, Number(v)))}
               >
                 <SelectTrigger>
                   <SelectValue />

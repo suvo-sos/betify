@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Logout01Icon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Logout01Icon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -22,7 +22,6 @@ import { StockSearch } from "@/components/stock-search";
 import { PredictionMarkets } from "@/components/prediction-markets";
 import { BeliefAgent } from "@/components/belief-agent";
 import { PositionsView } from "@/components/positions-view";
-import { ConvictionBoard } from "@/components/conviction-board";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
 import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
@@ -35,7 +34,7 @@ import { Space_Grotesk } from "next/font/google";
 
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
 
-type View = "predictions" | "belief" | "positions" | "canvas" | "news";
+type View = "predictions" | "belief" | "positions" | "news";
 
 const APP_STATE_KEY = "stock-app-state";
 
@@ -106,11 +105,6 @@ export default function Home() {
   const paperTotalUsd = paperUsdc;
   const fmtUsdShort = (n: number) =>
     `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-  // Board card tapped → open that market in Predictions (trade dialog).
-  const openBoardMarket = useCallback((pda: string) => {
-    setFocusPda(pda);
-    setView("predictions");
-  }, []);
   const consumeFocus = useCallback(() => setFocusPda(null), []);
 
 
@@ -135,7 +129,7 @@ export default function Home() {
     themeRef.current = theme;
   }, [theme]);
 
-  // Read the persisted app/canvas state from the synced store
+  // Read the persisted app state from the synced store
   // (localStorage cache; D1 wins once initSyncedState() resolves) and
   // apply it to state. `first` marks the initial mount read, which the
   // save effects must skip once so they don't re-post what was loaded.
@@ -155,7 +149,7 @@ export default function Home() {
           // sync would yank it back to a stale D1 value.
           if (
             (first || !viewTouchedRef.current) &&
-            (parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "positions" || parsed.view === "canvas" || parsed.view === "news")
+            (parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "positions" || parsed.view === "news")
           ) setView(parsed.view);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
         }
@@ -245,7 +239,6 @@ export default function Home() {
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
     { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
-    { id: "canvas", label: "Canvas", icon: <HugeIcon icon={GridViewIcon} size={21} /> },
     { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
   ];
 
@@ -389,11 +382,6 @@ export default function Home() {
           <BeliefAgent onNavigate={(v) => setView(v)} />
         ) : view === "positions" ? (
           <PositionsView onNavigate={(v) => setView(v)} />
-        ) : view === "canvas" ? (
-          <ConvictionBoard
-            onOpenMarket={openBoardMarket}
-            onBrowseMarkets={() => setView("predictions")}
-          />
         ) : view === "news" ? (
           <div className="h-full overflow-y-auto bg-background px-2 py-3 sm:px-4">
             <div className="mx-auto w-full max-w-5xl">

@@ -1,6 +1,6 @@
 "use client";
 
-import { BotIcon, CheckCircle2Icon, ClockIcon, Loader2Icon, SearchIcon, XCircleIcon } from "lucide-react";
+import { BotIcon, CheckCircle2Icon, ClockIcon, CoinsIcon, Loader2Icon, MinusIcon, SearchIcon, XCircleIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ResolverStep } from "@/lib/resolver";
@@ -46,6 +46,7 @@ export function ResolverRun({
         if (step.kind === "tool") {
           const toolName = step.tool ?? "web_search";
           const isTime = toolName === "current_time";
+          const isPrice = toolName === "coin_price";
           return (
             <div
               key={i}
@@ -53,6 +54,8 @@ export function ResolverRun({
             >
               {isTime ? (
                 <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              ) : isPrice ? (
+                <CoinsIcon className="size-3.5 shrink-0 text-muted-foreground" />
               ) : (
                 <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
               )}
@@ -63,9 +66,24 @@ export function ResolverRun({
             </div>
           );
         }
-        // check — one item of the Verifier's 10-step checklist, with a
-        // pass/fail mark. The text is "Name — one-line reason".
+        // check — one item of the 10-step checklist, with a pass/fail
+        // mark. The text is "Name — one-line reason". A skipped check
+        // (price check on a non-price market) renders neutrally — it
+        // neither passed nor failed.
         if (step.kind === "check") {
+          if (step.skipped) {
+            return (
+              <div
+                key={i}
+                className="flex items-start gap-2 rounded-md border bg-background px-3 py-2 text-xs"
+              >
+                <MinusIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <p className="min-w-0 flex-1 leading-relaxed text-muted-foreground">
+                  {step.text}
+                </p>
+              </div>
+            );
+          }
           return (
             <div
               key={i}

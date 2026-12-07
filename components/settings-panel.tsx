@@ -11,21 +11,8 @@ import {
   saveLayout,
   type SavedLayout,
 } from "@/lib/layouts";
-import { deleteSyncedValue } from "@/lib/app-state";
 import { InstallAppButton } from "@/components/install-app-button";
 import { HugeIcon } from "./huge-icon";
-
-// Every key the canvas/board persists locally; Reset canvas clears them all.
-const CANVAS_STORAGE_KEYS = [
-  "betify-board-placed",
-  "stock-canvas-placed",
-  "stock-canvas-stats",
-  "stock-canvas-news",
-  "stock-canvas-competitors",
-  "stock-canvas-info",
-  "stock-canvas-wiki",
-  "stock-canvas-viewport",
-];
 
 export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { theme, setTheme } = useTheme();
@@ -60,26 +47,6 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
     setLayouts(listLayouts());
   };
 
-  const resetCanvas = () => {
-    if (
-      !window.confirm(
-        "Clear the saved canvas layout (all stock, stats, news, competitors and info cards) and start empty?",
-      )
-    ) {
-      return;
-    }
-    try {
-      for (const k of CANVAS_STORAGE_KEYS) deleteSyncedValue(k);
-    } catch {
-      // ignore
-    }
-    // The synced store debounces its D1 writes (~400ms), and a reload
-    // would kill the timers before the deletes reach D1 — leaving the
-    // old canvas in D1 to be restored on the next load. Wait for the
-    // flush before reloading.
-    window.setTimeout(() => window.location.reload(), 800);
-  };
-
   return (
     <div className="fixed inset-0 z-[60] overflow-y-auto bg-background" role="dialog" aria-modal="true" aria-label="Settings">
       <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 py-6">
@@ -108,15 +75,6 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
               </button>
             ))}
           </div>
-
-          <h2 className="mt-8 text-base font-semibold">Workspace</h2>
-          <button
-            type="button"
-            onClick={resetCanvas}
-            className="mt-3 rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-          >
-            Reset canvas layout
-          </button>
 
           <h2 className="mt-8 text-base font-semibold">Saved layouts</h2>
           <div className="mt-3 flex gap-2">

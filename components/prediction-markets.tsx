@@ -19,17 +19,14 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  ArrowUpRight01Icon,
   Clock01Icon,
-  Pin02Icon,
+  Exchange01Icon,
   PlusSignIcon,
   RefreshIcon,
   Search01Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
-import { toggleBoardPin, useBoardPlaced } from "@/lib/board";
-import { useTouchLayout } from "@/lib/use-touch-layout";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import { useWallet } from "@solana/wallet-adapter-react";
 import {
@@ -208,7 +205,7 @@ export function PredictionMarkets({
   focusPda,
   onFocusConsumed,
 }: {
-  /** PDA (base58) of a market to open from the conviction board. */
+  /** PDA (base58) of a market to open in the trade dialog. */
   focusPda?: string | null;
   onFocusConsumed?: () => void;
 } = {}) {
@@ -216,8 +213,6 @@ export function PredictionMarkets({
   // Real wallet (adapter) — paper trading only shows when this is false.
   const { connected } = useWallet();
   const paper = useBetifyPaper();
-  const [boardPlaced, setBoardPlaced] = useBoardPlaced();
-  const isTouchLayout = useTouchLayout();
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
   const [positions, setPositions] = useState<Map<string, MarketPosition>>(new Map());
@@ -241,16 +236,18 @@ export function PredictionMarkets({
   const [tradeSig, setTradeSig] = useState<string | null>(null);
   const [paperBusy, setPaperBusy] = useState(false);
   const [paperPlaced, setPaperPlaced] = useState<PaperPredictionTrade | null>(null);
+  const [creatorCopied, setCreatorCopied] = useState(false);
 
-  // Create dialog — the user proposes a market: question, exact start
-  // and end times (to the second), resolution criteria + source. The
-  // Verify button runs the Verifier agent's 10-step check; an
-  // approved market lists as Upcoming only when the user taps the
-  // Create Button. The on-chain create (price + liquidity + SOL)
-  // happens later, at the Open step in the Upcoming section.
+  // Create dialog — the user proposes a market: question, end time
+  // (to the second), resolution criteria + source. The start is NOT
+  // picked by the user: every market starts exactly 5 minutes after
+  // it is created, and runs at least 1 hour. The Verify button runs
+  // the Verifier agent's 10-step check; an approved market lists as
+  // Upcoming only when the user taps the Create Button. The on-chain
+  // create (price + liquidity + SOL) happens later, at the Open step
+  // in the Upcoming section.
   const [createOpen, setCreateOpen] = useState(false);
   const [question, setQuestion] = useState("");
-  const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
   const [resolutionCriteria, setResolutionCriteria] = useState("");
   const [resolutionSource, setResolutionSource] = useState("");
@@ -556,21 +553,29 @@ export function PredictionMarkets({
         setRunSteps((prev) => ({ ...prev, [pda]: [] }));
         setRunActive(pda);
         try {
-          const result = await resolveMarketWithAI(market.name, (step) => {
-            steps.push(step);
-            pushStep(pda, step);
-          });
+          const result = await resolveMarketWithAI(
+            { question: market.name, expiresAtMs: market.expiresAtMs },
+            (step) => {
+              steps.push(step);
+              pushStep(pda, step);
+            },
+          );
           setAiResult({ ...result, pda });
-          if (result.verdict === "yes" || result.verdict === "no") {
+          if (result.error) {
+            // Broken check, not a real cancellation — leave the market
+            // unresolved so the next poll retries it.
+            autoResolvedRef.current.delete(pda);
+          } else if (result.verdict === "yes" || result.verdict === "no") {
             await resolve(market, result.verdict);
             setAutoSettled((n) => n + 1);
+            // Save the run so the user can re-open it from
+            // "Recently ended" (also marks the market resolved in D1).
+            saveRunTrace(pda, result.verdict, steps);
           } else {
             autoCancelledRef.current.add(pda);
             setAutoCancelled((n) => n + 1);
+            saveRunTrace(pda, result.verdict, steps);
           }
-          // Save the run so the user can re-open it from
-          // "Recently ended" (also marks the market resolved in D1).
-          saveRunTrace(pda, result.verdict, steps);
         } catch {
           // One market failing must not block the rest; the manual
           // AI Resolve button stays as the fallback. Allow a retry on
@@ -637,6 +642,27 @@ export function PredictionMarkets({
       return null;
     }
   }, [selected, tradeSide, amountRaw]);
+
+  // ---- selected market facts for the trade dialog ----
+  // Creator = the on-chain market authority (the key that created
+  // the market and can resolve it). Liquidity = current YES+NO
+  // reserves, rescaled to now the way the program sees them.
+  const creatorAddr = selected?.account.authority.toBase58() ?? "";
+  const isOwnMarket =
+    !!selected && !!burnerPublicKey && selected.account.authority.equals(burnerPublicKey);
+  const marketPda = selected?.pda.toBase58() ?? "";
+
+  async function copyCreatorAddr() {
+    if (!creatorAddr) return;
+    try {
+      await navigator.clipboard.writeText(creatorAddr);
+      setCreatorCopied(true);
+      window.setTimeout(() => setCreatorCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable (permissions) — the truncated address
+      // is still shown in the dialog, so there is nothing else to do.
+    }
+  }
 
   async function buy() {
     if (!burnerClient || !selected || !quote || amountRaw <= 0) return;
@@ -723,22 +749,20 @@ export function PredictionMarkets({
     const name = question.trim();
     const criteria = resolutionCriteria.trim();
     const source = resolutionSource.trim();
-    const startMs = parseLocalInput(startAt);
+    // Start is fixed by rule: exactly 5 minutes after creation — the
+    // user never picks it and cannot backdate it.
+    const startMs = Date.now() + 5 * 60 * 1000;
     const endMs = parseLocalInput(endAt);
     if (!name || name.length > 64) {
       setCreateError("Question must be 1–64 characters.");
-      return;
-    }
-    if (!Number.isFinite(startMs) || startMs < Date.now() - 60_000) {
-      setCreateError("Start time must be in the future.");
       return;
     }
     if (!Number.isFinite(endMs) || endMs <= startMs) {
       setCreateError("End time must be after the start time.");
       return;
     }
-    if (endMs - startMs < 300_000) {
-      setCreateError("The market must run at least 5 minutes.");
+    if (endMs - startMs < 3600_000) {
+      setCreateError("Market must run at least 1 hour.");
       return;
     }
     if (!criteria) {
@@ -816,8 +840,13 @@ export function PredictionMarkets({
     const name = question.trim();
     const criteria = resolutionCriteria.trim();
     const source = resolutionSource.trim();
-    const startMs = parseLocalInput(startAt);
+    // Same fixed start as the verify step (recomputed at click time).
+    const startMs = Date.now() + 5 * 60 * 1000;
     const endMs = parseLocalInput(endAt);
+    if (!Number.isFinite(endMs) || endMs - startMs < 3600_000) {
+      setCreateError("Market must run at least 1 hour.");
+      return;
+    }
     if (!burnerPublicKey) {
       setCreateError("Setting up test wallet… try again in a moment.");
       return;
@@ -855,12 +884,12 @@ export function PredictionMarkets({
     }
   }
 
-  /** Open the create dialog with fresh defaults: starts in 1 hour,
-   * ends 24 hours after that. Clears any previous verify run. */
+  /** Open the create dialog with fresh defaults: starts in 5 minutes
+   * (fixed by rule), ends 24 hours after that. Clears any previous
+   * verify run. */
   function openCreateDialog() {
-    const start = Date.now() + 60 * 60 * 1000;
+    const start = Date.now() + 5 * 60 * 1000;
     const end = start + 24 * 60 * 60 * 1000;
-    setStartAt(toLocalInput(start));
     setEndAt(toLocalInput(end));
     setVerifySteps([]);
     setVerifyResult(null);
@@ -892,8 +921,8 @@ export function PredictionMarkets({
     const durationSecs = Math.floor(
       (openRow.expiresAt - (openRow.startTime ?? Date.now())) / 1000,
     );
-    if (durationSecs < 300) {
-      setOpenError("This market has less than 5 minutes left — it can no longer open.");
+    if (durationSecs < 3600) {
+      setOpenError("This market has less than 1 hour left — it can no longer open.");
       return;
     }
     if (burner.balances !== null && burner.balances.sol < 0.05) {
@@ -1231,18 +1260,24 @@ export function PredictionMarkets({
     const steps: ResolverStep[] = [];
     setRunSteps((prev) => ({ ...prev, [pda]: [] }));
     try {
-      const result = await resolveMarketWithAI(market.name, (step) => {
-        steps.push(step);
-        pushStep(pda, step);
-      });
+      const result = await resolveMarketWithAI(
+        { question: market.name, expiresAtMs: market.expiresAtMs },
+        (step) => {
+          steps.push(step);
+          pushStep(pda, step);
+        },
+      );
       setAiResult({ ...result, pda });
       if (result.verdict === "yes" || result.verdict === "no") {
         await resolve(market, result.verdict);
       }
       // Record the outcome + the full run in D1 so the market never
       // re-appears as unresolved, and refresh the "Recently ended"
-      // section.
-      saveRunTrace(pda, result.verdict, steps);
+      // section. A broken check (result.error) is NOT recorded — the
+      // market stays unresolved and can be retried.
+      if (!result.error) {
+        saveRunTrace(pda, result.verdict, steps);
+      }
     } finally {
       setAiResolving(null);
       setRunActive(null);
@@ -1264,7 +1299,14 @@ export function PredictionMarkets({
     if (autoRunningRef.current) return false;
     if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return false;
     if (burner.balances !== null && burner.balances.sol < 0.005) return false;
-    let rows: { marketId: string; question: string; creator: string; expiresAt: number }[];
+    let rows: {
+      marketId: string;
+      question: string;
+      creator: string;
+      expiresAt: number;
+      criteria?: string;
+      source?: string;
+    }[];
     try {
       const res = await fetch(
         `/api/markets/expired?creator=${encodeURIComponent(burnerPublicKey.toBase58())}`,
@@ -1372,12 +1414,25 @@ export function PredictionMarkets({
           setRunSteps((prev) => ({ ...prev, [pdaStr]: [] }));
           setRunActive(pdaStr);
           try {
-            const result = await resolveMarketWithAI(row.question, (step) => {
-              steps.push(step);
-              pushStep(pdaStr, step);
-            });
+            const result = await resolveMarketWithAI(
+              {
+                question: row.question,
+                criteria: row.criteria,
+                source: row.source,
+                expiresAtMs: row.expiresAt,
+              },
+              (step) => {
+                steps.push(step);
+                pushStep(pdaStr, step);
+              },
+            );
             setAiResult({ ...result, pda: pdaStr });
-            if (result.verdict === "yes" || result.verdict === "no") {
+            if (result.error) {
+              // Broken check, not a real cancellation — do not mark
+              // the market cancelled; drop it from the handled set so
+              // the next pass retries it.
+              autoResolvedRef.current.delete(pdaStr);
+            } else if (result.verdict === "yes" || result.verdict === "no") {
               await resolve(market, result.verdict);
               markDb(result.verdict, steps);
               setAutoSettled((n) => n + 1);
@@ -1434,9 +1489,9 @@ export function PredictionMarkets({
     });
   }, [burner.status, loading]);
 
-  // Board focus: tapping a board card navigates here with its PDA —
-  // open that market's trade dialog and scroll its row into view.
-  // Consumed once (found or not) so the 20s poll never re-opens it.
+  // Focus: navigating here with a market PDA opens that market's
+  // trade dialog and scrolls its row into view. Consumed once (found
+  // or not) so the 20s poll never re-opens it.
   useEffect(() => {
     if (!focusPda) return;
     if (loading) return;
@@ -1447,6 +1502,7 @@ export function PredictionMarkets({
       setTradeAmount("5");
       setTradeError(null);
       setTradeSig(null);
+      setCreatorCopied(false);
       requestAnimationFrame(() => {
         document
           .getElementById(`market-${focusPda}`)
@@ -1654,7 +1710,6 @@ export function PredictionMarkets({
                 {filteredMarkets.map((m) => {
                   const yesPct = Math.round(m.state.price * 100);
                   const noPct = 100 - yesPct;
-                  const pinned = boardPlaced.some((p) => p.pda === m.pda.toBase58());
                   return (
                     <Card key={m.pda.toBase58()} id={`market-${m.pda.toBase58()}`} className="py-0">
                       <CardContent className="px-4 py-3.5">
@@ -1688,29 +1743,11 @@ export function PredictionMarkets({
                               setTradeError(null);
                               setTradeSig(null);
                               setPaperPlaced(null);
+                              setCreatorCopied(false);
                             }}
                           >
                             Trade
-                            <HugeIcon icon={ArrowUpRight01Icon} size={15} />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant={pinned ? "default" : "outline"}
-                            size="icon"
-                            className="h-9 w-9 shrink-0"
-                            aria-label={pinned ? `Unpin ${m.name} from board` : `Pin ${m.name} to board`}
-                            title={pinned ? "Pinned to board — tap to unpin" : "Pin to board"}
-                            onClick={() =>
-                              setBoardPlaced(
-                                toggleBoardPin(
-                                  boardPlaced,
-                                  { pda: m.pda.toBase58(), name: m.name },
-                                  isTouchLayout,
-                                ),
-                              )
-                            }
-                          >
-                            <HugeIcon icon={Pin02Icon} size={16} />
+                            <HugeIcon icon={Exchange01Icon} size={15} />
                           </Button>
                         </div>
                       </CardContent>
@@ -2301,6 +2338,61 @@ export function PredictionMarkets({
                     </Button>
                   ))}
                 </div>
+                {/* Market details — facts about this market, read
+                    on-chain. Same for paper and on-chain trades: the
+                    market is the same either way. Volume is NOT shown:
+                    pm-AMM does not store traded volume on the market
+                    account, so any number here would be invented. */}
+                <div className="rounded-md bg-muted px-3 py-2 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="shrink-0 text-muted-foreground">Created by</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="font-mono tabular-nums">
+                        {creatorAddr.slice(0, 4)}…{creatorAddr.slice(-4)}
+                      </span>
+                      {isOwnMarket ? (
+                        <span className="text-xs text-muted-foreground">(you)</span>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 shrink-0 px-1.5 text-xs"
+                        onClick={() => void copyCreatorAddr()}
+                      >
+                        {creatorCopied ? "Copied" : "Copy"}
+                      </Button>
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Ends</span>
+                    <span className="tabular-nums">
+                      {new Date(selected.expiresAtMs).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Liquidity</span>
+                    <span className="tabular-nums">
+                      ~{formatUsdcRaw(selected.state.x + selected.state.y)} mUSDC
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Trading fee</span>
+                    <span className="tabular-nums">2% of your amount</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Market ID</span>
+                    <span className="font-mono tabular-nums">
+                      {marketPda.slice(0, 4)}…{marketPda.slice(-4)}
+                    </span>
+                  </div>
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">
                     Amount (mUSDC)
@@ -2477,16 +2569,9 @@ export function PredictionMarkets({
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">
                     Starts
                   </label>
-                  <Input
-                    type="datetime-local"
-                    step="1"
-                    value={startAt}
-                    onChange={(e) => {
-                      setStartAt(e.target.value);
-                      setVerifyResult(null);
-                      setVerifyListed(false);
-                    }}
-                  />
+                  <p className="flex h-9 items-center text-sm text-muted-foreground">
+                    In 5 minutes
+                  </p>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">

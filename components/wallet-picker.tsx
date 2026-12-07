@@ -5,11 +5,12 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import {
   ArrowRight01Icon,
-  CheckmarkCircle02Icon,
   Download01Icon,
   Loading03Icon,
+  Radar01Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { HugeIcon } from "@/components/huge-icon";
 import {
@@ -22,9 +23,10 @@ import {
 /**
  * Wallet picker — a clean shadcn Dialog with one row per wallet
  * (Phantom, Solflare, WalletConnect). Big wallet icon + name only;
- * status is a small icon on the right (green check = installed,
+ * a detected wallet shows a radar icon (not a green tick — a tick
+ * reads as "already connected") plus an explicit Connect button;
  * arrow = tap to connect, download = not installed, spinner =
- * connecting). No long text.
+ * connecting. No long text.
  *
  * readyState matters: "Installed" = browser extension, tap to connect.
  * "Loadable" = connectable but not an extension — WalletConnect lives
@@ -138,24 +140,45 @@ export function WalletPicker({
                       size={20}
                       className="shrink-0 animate-spin text-muted-foreground"
                     />
-                  ) : installed ? (
-                    <HugeIcon
-                      icon={CheckmarkCircle02Icon}
-                      size={22}
-                      className="shrink-0 text-emerald-500"
-                    />
-                  ) : connectable ? (
-                    <HugeIcon
-                      icon={ArrowRight01Icon}
-                      size={20}
-                      className="shrink-0 text-muted-foreground"
-                    />
                   ) : (
-                    <HugeIcon
-                      icon={Download01Icon}
-                      size={20}
-                      className="shrink-0 text-muted-foreground"
-                    />
+                    <>
+                      {installed ? (
+                        <HugeIcon
+                          icon={Radar01Icon}
+                          size={22}
+                          className="shrink-0 text-muted-foreground"
+                        />
+                      ) : connectable ? (
+                        <HugeIcon
+                          icon={ArrowRight01Icon}
+                          size={20}
+                          className="shrink-0 text-muted-foreground"
+                        />
+                      ) : (
+                        <HugeIcon
+                          icon={Download01Icon}
+                          size={20}
+                          className="shrink-0 text-muted-foreground"
+                        />
+                      )}
+                      {connectable && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="shrink-0"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePick(
+                              w.adapter.name,
+                              connectable,
+                              w.adapter.url
+                            );
+                          }}
+                        >
+                          Connect
+                        </Button>
+                      )}
+                    </>
                   )}
                 </CardContent>
               </Card>

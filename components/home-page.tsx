@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Logout01Icon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -12,6 +12,7 @@ import { CommandBar, type CommandAction } from "@/components/command-bar";
 import { SettingsPanel } from "@/components/settings-panel";
 import { useBetifyPaper } from "@/lib/betify-paper";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
@@ -47,9 +48,13 @@ export default function Home() {
   const router = useRouter();
   const { connected, publicKey, wallet, disconnect } = useWallet();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [view, setView] = useState<View>("predictions");
   // Entry gate: if this device hasn't entered via /login yet, send
   // them there. /login sets betify-entered and sends them back.
+  // enteredChecked gates the render below so the home UI never flashes
+  // for a frame before the redirect fires.
+  const [enteredChecked, setEnteredChecked] = useState(false);
   useEffect(() => {
     try {
       if (localStorage.getItem("betify-entered") !== "1") {
@@ -57,6 +62,8 @@ export default function Home() {
       }
     } catch {
       router.replace("/login");
+    } finally {
+      setEnteredChecked(true);
     }
   }, [router]);
   // News region (India / USA / Hong Kong / China) and a refresh signal
@@ -301,6 +308,10 @@ export default function Home() {
 
 
   const currentView = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
+
+  // Blank until the entry check above has run — rendering the home UI
+  // first and redirecting after is the flash Suvo reported.
+  if (!enteredChecked) return null;
 
   return (
     <main className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -591,11 +602,12 @@ export default function Home() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   className="shrink-0"
-                  onClick={() => disconnect()}
+                  aria-label="Disconnect wallet"
+                  onClick={() => setDisconnectOpen(true)}
                 >
-                  Disconnect
+                  <HugeIcon icon={Logout01Icon} size={20} />
                 </Button>
               </div>
             ) : (
@@ -618,6 +630,42 @@ export default function Home() {
         onOpenChange={setPickerOpen}
         onConnected={() => setPickerOpen(false)}
       />
+      <Dialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <HugeIcon icon={Logout01Icon} size={22} />
+              Disconnect wallet?
+            </DialogTitle>
+            <DialogDescription>
+              Disconnect {wallet?.adapter.name ?? "your wallet"}
+              {publicKey
+                ? ` (${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)})`
+                : ""}
+              ? You&apos;ll need to reconnect to see your wallet.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDisconnectOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => {
+                setDisconnectOpen(false);
+                disconnect();
+              }}
+            >
+              Disconnect
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

@@ -60,7 +60,7 @@ type SearchHit = { title: string; url: string; snippet: string };
 
 const KILO_URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions";
 const KILO_MODEL = "kilo-auto/free";
-const FIRECRAWL_URL = "https://api.firecrawl.dev/v1/search";
+const FIRECRAWL_URL = "https://api.firecrawl.dev/v2/search";
 
 const SYSTEM_PROMPT =
   "You are the resolver for a YES/NO prediction market. A market has ended and you must decide its outcome from the web search results. " +
@@ -113,8 +113,14 @@ async function searchOnce(
       signal,
     });
     if (!res.ok) return [];
-    const data = (await res.json()) as { data?: unknown[] };
-    const items = Array.isArray(data.data) ? data.data : [];
+    const data = (await res.json()) as {
+      data?: { web?: unknown[] } | unknown[];
+    };
+    const items = Array.isArray(data.data)
+      ? data.data
+      : Array.isArray(data.data?.web)
+        ? data.data.web
+        : [];
     return items
       .map((it) => {
         const o = it as Record<string, unknown>;

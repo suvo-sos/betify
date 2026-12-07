@@ -56,7 +56,7 @@ export async function POST(req: Request) {
 
   const { signal, clear } = withTimeout(10_000);
   try {
-    const res = await fetch("https://api.firecrawl.dev/v1/search", {
+    const res = await fetch("https://api.firecrawl.dev/v2/search", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -71,8 +71,14 @@ export async function POST(req: Request) {
         { status: 502 }
       );
     }
-    const data = (await res.json()) as { data?: unknown[] };
-    const items = Array.isArray(data.data) ? data.data : [];
+    const data = (await res.json()) as {
+      data?: { web?: unknown[] } | unknown[];
+    };
+    const items = Array.isArray(data.data)
+      ? data.data
+      : Array.isArray(data.data?.web)
+        ? data.data.web
+        : [];
     const results = items
       .map((it) => {
         const o = it as Record<string, unknown>;

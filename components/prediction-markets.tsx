@@ -19,14 +19,22 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ActivityIcon,
+  Calendar03Icon,
+  CheckListIcon,
+  CheckmarkCircle02Icon,
   Clock01Icon,
-  Exchange01Icon,
+  HelpCircleIcon,
+  Link01Icon,
+  PlayIcon,
   PlusSignIcon,
   RefreshIcon,
   Search01Icon,
+  ShoppingCart01Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
+import { MarketLogo } from "@/components/market-logo";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import { useWallet } from "@solana/wallet-adapter-react";
 import {
@@ -45,9 +53,12 @@ import {
   formatUsdcRaw,
   getReadOnlyClient,
   liveTimeLeft,
+  loadMarketSnapshot,
+  saveMarketSnapshot,
   toRawUsdc,
   type LiveMarket,
   type MarketPosition,
+  type MarketSnapshot,
   useNow,
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
@@ -213,10 +224,18 @@ export function PredictionMarkets({
   // Real wallet (adapter) — paper trading only shows when this is false.
   const { connected } = useWallet();
   const paper = useBetifyPaper();
-  const [markets, setMarkets] = useState<LiveMarket[]>([]);
-  const [resolved, setResolved] = useState<LiveMarket[]>([]);
+  // Paint the last successful list from localStorage before discovery runs,
+  // so a cold load shows markets instantly instead of sitting on
+  // "Loading devnet markets…" while the RPC answers (or 429s).
+  const snapshotRef = useRef<MarketSnapshot | null | undefined>(undefined);
+  if (snapshotRef.current === undefined) {
+    snapshotRef.current = loadMarketSnapshot();
+  }
+  const initialSnapshot = snapshotRef.current;
+  const [markets, setMarkets] = useState<LiveMarket[]>(() => initialSnapshot?.live ?? []);
+  const [resolved, setResolved] = useState<LiveMarket[]>(() => initialSnapshot?.resolved ?? []);
   const [positions, setPositions] = useState<Map<string, MarketPosition>>(new Map());
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialSnapshot);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -406,6 +425,8 @@ export function PredictionMarkets({
         ]);
         setMarkets(live);
         setResolved(res);
+        // Keep the displayed list for the next cold load (best-effort).
+        void saveMarketSnapshot(client, live, res);
         // Remember what was seen, so expired markets can show up in
         // "Recently ended" later. Silent — never blocks the list.
         setSeenMarkets((prev) => mergeSeenMarkets(prev, live));
@@ -498,6 +519,10 @@ export function PredictionMarkets({
   useEffect(() => {
     void discoverRef.current();
     void loadUpcomingRef.current();
+    // Never sit on "Loading devnet markets…" forever: the public RPC can
+    // retry a 429 for minutes. If discovery has not answered by then, drop
+    // the spinner and let the (cached or empty) list show.
+    const stuck = setTimeout(() => setLoading(false), 8_000);
     const tick = () => {
       if (document.visibilityState === "hidden") return;
       void refreshRef.current();
@@ -510,7 +535,10 @@ export function PredictionMarkets({
       void loadPayoutsRef.current();
     };
     const t = setInterval(tick, POLL_MS);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      clearTimeout(stuck);
+    };
   }, []);
 
   /**
@@ -607,6 +635,17 @@ export function PredictionMarkets({
     if (!q) return markets;
     return markets.filter((m) => m.name.toLowerCase().includes(q));
   }, [markets, query]);
+
+  /** Open the trade dialog for `m`, preselecting the side that was tapped. */
+  const openTrade = useCallback((m: LiveMarket, side: "yes" | "no") => {
+    setSelected(m);
+    setTradeSide(side);
+    setTradeAmount("5");
+    setTradeError(null);
+    setTradeSig(null);
+    setPaperPlaced(null);
+    setCreatorCopied(false);
+  }, []);
 
   // Search within the upcoming / ended lists, same as live.
   const filteredUpcoming = useMemo(() => {
@@ -1600,47 +1639,61 @@ export function PredictionMarkets({
           </Card>
         )}
 
-        {/* Tab group + Create — one connected Live / Upcoming /
-            Ended group, with the Create button on its right. The
-            group takes the free width and Create never shrinks, so
-            the row fits a phone. */}
+        {/* Tab group + Create — compact Live / Upcoming / Ended pills on
+            the left, with the Create button pushed to the right. The
+            selected tab is accent-blue instead of the default white. */}
         <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
-          <ButtonGroup className="min-w-0 flex-1">
+          <ButtonGroup>
             <Button
               type="button"
-              variant={listTab === "live" ? "default" : "outline"}
+              variant="outline"
               size="sm"
-              className="h-8 flex-1"
+              className={cn(
+                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold",
+                listTab === "live" &&
+                  "border-transparent bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground",
+              )}
               aria-pressed={listTab === "live"}
               onClick={() => setListTab("live")}
             >
+              <HugeIcon icon={ActivityIcon} size={14} />
               Live
             </Button>
             <Button
               type="button"
-              variant={listTab === "upcoming" ? "default" : "outline"}
+              variant="outline"
               size="sm"
-              className="h-8 flex-1"
+              className={cn(
+                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold",
+                listTab === "upcoming" &&
+                  "border-transparent bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground",
+              )}
               aria-pressed={listTab === "upcoming"}
               onClick={() => setListTab("upcoming")}
             >
+              <HugeIcon icon={Clock01Icon} size={14} />
               Upcoming
             </Button>
             <Button
               type="button"
-              variant={listTab === "ended" ? "default" : "outline"}
+              variant="outline"
               size="sm"
-              className="h-8 flex-1"
+              className={cn(
+                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold",
+                listTab === "ended" &&
+                  "border-transparent bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground",
+              )}
               aria-pressed={listTab === "ended"}
               onClick={() => setListTab("ended")}
             >
+              <HugeIcon icon={CheckmarkCircle02Icon} size={14} />
               Ended
             </Button>
           </ButtonGroup>
           <Button
             type="button"
             size="sm"
-            className="h-8 shrink-0 rounded-full"
+            className="ml-auto h-8 shrink-0 rounded-full px-3 text-[13px]"
             onClick={() => openCreateDialog()}
           >
             <HugeIcon icon={PlusSignIcon} size={14} />
@@ -1711,44 +1764,62 @@ export function PredictionMarkets({
                   const yesPct = Math.round(m.state.price * 100);
                   const noPct = 100 - yesPct;
                   return (
-                    <Card key={m.pda.toBase58()} id={`market-${m.pda.toBase58()}`} className="py-0">
-                      <CardContent className="px-4 py-3.5">
-                        <div className="mb-2 flex items-start justify-between gap-2">
-                          <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
-                            {m.name}
-                          </span>
-                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                            <HugeIcon icon={Clock01Icon} size={13} />
-                            {liveTimeLeft(m, nowMs)}
-                          </span>
-                        </div>
-                        <div className="mb-2 flex gap-2">
-                          <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-2 text-center text-sm text-emerald-600">
-                            <span className="font-medium">YES</span>{" "}
-                            <span className="font-bold tabular-nums">{yesPct}%</span>
-                          </span>
-                          <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-2 text-center text-sm text-red-500">
-                            <span className="font-medium">NO</span>{" "}
-                            <span className="font-bold tabular-nums">{noPct}%</span>
-                          </span>
-                        </div>
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            className="h-9 flex-1"
-                            onClick={() => {
-                              setSelected(m);
-                              setTradeSide("yes");
-                              setTradeAmount("5");
-                              setTradeError(null);
-                              setTradeSig(null);
-                              setPaperPlaced(null);
-                              setCreatorCopied(false);
-                            }}
-                          >
-                            Trade
-                            <HugeIcon icon={Exchange01Icon} size={15} />
-                          </Button>
+                    <Card
+                      key={m.pda.toBase58()}
+                      id={`market-${m.pda.toBase58()}`}
+                      className="rounded-2xl border-border/60 py-0 shadow-sm transition-shadow hover:shadow-md"
+                    >
+                      <CardContent className="flex gap-0 p-0">
+                        <MarketLogo
+                          question={m.name}
+                          stretch
+                          className="rounded-l-2xl object-cover"
+                        />
+                        <div className="min-w-0 flex-1 px-3.5 py-3">
+                          <div className="mb-1.5 flex items-start justify-between gap-2">
+                            <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                              {m.name}
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                              <HugeIcon icon={Clock01Icon} size={12} />
+                              {liveTimeLeft(m, nowMs)}
+                            </span>
+                          </div>
+                          {/* YES / NO as one joined group (same shape as
+                              the Live / Upcoming tabs). Tapping a side
+                              opens the trade dialog on that side. */}
+                          <ButtonGroup className="mb-1.5 w-full">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-8 flex-1 rounded-l-full border-transparent bg-emerald-500/90 px-2.5 text-xs font-semibold text-white hover:bg-emerald-500 hover:text-white"
+                              aria-label={`Trade YES at ${yesPct}%`}
+                              onClick={() => openTrade(m, "yes")}
+                            >
+                              <span className="font-medium">YES</span>
+                              <span className="font-bold tabular-nums">{yesPct}%</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-8 flex-1 rounded-r-full border-transparent bg-red-500/90 px-2.5 text-xs font-semibold text-white hover:bg-red-500 hover:text-white"
+                              aria-label={`Trade NO at ${noPct}%`}
+                              onClick={() => openTrade(m, "no")}
+                            >
+                              <span className="font-medium">NO</span>
+                              <span className="font-bold tabular-nums">{noPct}%</span>
+                            </Button>
+                          </ButtonGroup>
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              className="h-8 flex-1 rounded-full text-xs"
+                              onClick={() => openTrade(m, "yes")}
+                            >
+                              Trade
+                              <HugeIcon icon={ShoppingCart01Icon} size={13} />
+                            </Button>
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
@@ -1968,7 +2039,6 @@ export function PredictionMarkets({
 
         {/* Positions */}
         <Separator className="my-4" />
-        <h2 className="mb-2 px-1 text-base font-bold">My positions</h2>
         {actionError ? (
           <p className="mb-2 px-1 text-sm text-destructive">{actionError}</p>
         ) : null}
@@ -2046,11 +2116,7 @@ export function PredictionMarkets({
             </div>
           </div>
         ) : null}
-        {positionRows.length === 0 && paper.predTrades.length === 0 ? (
-          <p className="px-1 text-sm text-muted-foreground">
-            No positions yet — buy YES or NO on a market above.
-          </p>
-        ) : (
+        {positionRows.length === 0 && paper.predTrades.length === 0 ? null : (
           <>
             {/* Paper trades — same data as the Positions drawer. The
                 on-chain rows below only hold burner balances, so
@@ -2519,9 +2585,6 @@ export function PredictionMarkets({
                           ? "Buy — needs SOL for fees"
                           : `Buy ${tradeSide === "yes" ? "YES" : "NO"}`}
                     </Button>
-                    <p className="text-center text-xs text-muted-foreground">
-                      Real on-chain trade on Solana devnet — play money, no real value.
-                    </p>
                   </>
                 )}
               </div>
@@ -2548,7 +2611,8 @@ export function PredictionMarkets({
             </DialogHeader>
             <div className="flex flex-col gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <HugeIcon icon={HelpCircleIcon} size={12} />
                   Question
                 </label>
                 <Input
@@ -2566,7 +2630,8 @@ export function PredictionMarkets({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <HugeIcon icon={PlayIcon} size={12} />
                     Starts
                   </label>
                   <p className="flex h-9 items-center text-sm text-muted-foreground">
@@ -2574,7 +2639,8 @@ export function PredictionMarkets({
                   </p>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <HugeIcon icon={Calendar03Icon} size={12} />
                     Ends
                   </label>
                   <Input
@@ -2590,7 +2656,8 @@ export function PredictionMarkets({
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <HugeIcon icon={CheckListIcon} size={12} />
                   Resolution criteria
                 </label>
                 <Textarea
@@ -2606,7 +2673,8 @@ export function PredictionMarkets({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <HugeIcon icon={Link01Icon} size={12} />
                   Resolution source
                 </label>
                 <Input

@@ -88,26 +88,109 @@ export interface LiveMarket {
 }
 
 /**
+ * All market accounts, decoded — same result as `client.fetchAllMarkets()`
+ * but fetched in batches. Anchor's `all()` hands every pubkey to a single
+ * `getMultipleAccounts` call, and devnet already holds more than the RPC's
+ * 100-account cap ("Too many inputs provided; max 100"), which made the
+ * whole Predictions list fail. Here the program accounts are fetched once
+ * (pubkeys only), then decoded 100 at a time.
+ */
+const MULTI_ACCOUNT_LIMIT = 100;
+/** The public devnet RPC 429s on bursts, so share one fetch between the
+ * Predictions / Positions / Belief views and keep the result briefly. */
+const MARKET_CACHE_TTL_MS = 20_000;
+const BATCH_DELAY_MS = 150;
+
+const marketCache = new Map<
+  string,
+  { at: number; rows: { publicKey: PublicKey; account: MarketAccount }[] }
+>();
+const marketInFlight = new Map<
+  string,
+  Promise<{ publicKey: PublicKey; account: MarketAccount }[]>
+>();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchAllMarketAccounts(
+  client: PmAmmClient,
+  dataSize?: number,
+): Promise<{ publicKey: PublicKey; account: MarketAccount }[]> {
+  const cacheKey = `${client.programId.toBase58()}:${dataSize ?? "all"}`;
+  const hit = marketCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < MARKET_CACHE_TTL_MS) return hit.rows;
+  const running = marketInFlight.get(cacheKey);
+  if (running) return running;
+
+  const job = (async () => {
+    const conn = client.connection;
+    const listed = await conn.getProgramAccounts(client.programId, {
+      dataSlice: { offset: 0, length: 0 },
+      filters: dataSize ? [{ dataSize }] : [],
+    });
+    const out: { publicKey: PublicKey; account: MarketAccount }[] = [];
+    for (let i = 0; i < listed.length; i += MULTI_ACCOUNT_LIMIT) {
+      if (i > 0) await sleep(BATCH_DELAY_MS);
+      const batch = listed
+        .slice(i, i + MULTI_ACCOUNT_LIMIT)
+        .map((entry) => entry.pubkey);
+      const infos = await conn.getMultipleAccountsInfo(batch, "confirmed");
+      infos.forEach((info, idx) => {
+        if (!info) return;
+        try {
+          out.push({
+            publicKey: batch[idx],
+            account: client.program.coder.accounts.decode("market", info.data) as MarketAccount,
+          });
+        } catch {
+          // Not a decodable market account — skip it rather than fail the list.
+        }
+      });
+    }
+    marketCache.set(cacheKey, { at: Date.now(), rows: out });
+    return out;
+  })();
+
+  marketInFlight.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    marketInFlight.delete(cacheKey);
+  }
+}
+
+/** Decoded account + display fields for one market, for `now` (unix secs). */
+function toLiveMarket(
+  publicKey: PublicKey,
+  account: MarketAccount,
+  now: number,
+): LiveMarket {
+  return {
+    pda: publicKey,
+    account,
+    name: decodeName(account.name),
+    state: marketState(account, now),
+    marketId: account.marketId.toString(),
+    expiresAtMs: account.endTs.toNumber() * 1000,
+  };
+}
+
+/**
  * Live (unresolved, unexpired) devnet markets, soonest-ending first.
- * One RPC call (getProgramAccounts via fetchAllMarkets). Devnet holds
- * thousands of test markets (10k+ accounts at last check, ~1.4k live),
- * so the list is capped — pass `limit` to take the soonest-ending N.
+ * Devnet holds thousands of test markets (10k+ accounts at last check,
+ * ~1.4k live), so the list is capped — pass `limit` to take the
+ * soonest-ending N.
  */
 export async function fetchLiveMarkets(
   client: PmAmmClient = getReadOnlyClient(),
   limit = 50,
 ): Promise<LiveMarket[]> {
-  const all = await client.fetchAllMarkets(443);
+  const all = await fetchAllMarketAccounts(client, 443);
   const now = Math.floor(Date.now() / 1000);
   return all
-    .map(({ publicKey, account }) => ({
-      pda: publicKey,
-      account,
-      name: decodeName(account.name),
-      state: marketState(account, now),
-      marketId: account.marketId.toString(),
-      expiresAtMs: account.endTs.toNumber() * 1000,
-    }))
+    .map(({ publicKey, account }) => toLiveMarket(publicKey, account, now))
     .filter((m) => !m.account.resolved && !m.state.expired && m.state.secondsLeft > 0)
     .sort((a, b) => a.state.secondsLeft - b.state.secondsLeft)
     .slice(0, limit);
@@ -117,20 +200,126 @@ export async function fetchLiveMarkets(
 export async function fetchResolvedMarkets(
   client: PmAmmClient = getReadOnlyClient(),
 ): Promise<LiveMarket[]> {
-  const all = await client.fetchAllMarkets(443);
+  const all = await fetchAllMarketAccounts(client, 443);
   const now = Math.floor(Date.now() / 1000);
   return all
-    .map(({ publicKey, account }) => ({
-      pda: publicKey,
-      account,
-      name: decodeName(account.name),
-      state: marketState(account, now),
-      marketId: account.marketId.toString(),
-      expiresAtMs: account.endTs.toNumber() * 1000,
-    }))
+    .map(({ publicKey, account }) => toLiveMarket(publicKey, account, now))
     .filter((m) => m.account.resolved && (m.account.winningSide === 1 || m.account.winningSide === 2))
     .sort((a, b) => b.account.endTs.toNumber() - a.account.endTs.toNumber())
     .slice(0, 20);
+}
+
+// ---- snapshot cache ------------------------------------------------------
+//
+// Discovery costs a getProgramAccounts over ~1.4k accounts plus dozens of
+// getMultipleAccounts batches, and the public devnet RPC 429s under load.
+// Without a snapshot every cold load sits on "Loading devnet markets…"
+// until that whole run finishes. So the last successful list (only the
+// rows actually displayed: <=50 live + <=20 resolved) is written to
+// localStorage as base64 account data, and the next load paints it
+// immediately while discovery refreshes in the background.
+
+const SNAPSHOT_KEY = "betify-markets-snapshot-v1";
+/** A snapshot older than this is ignored — prices would be too stale. */
+const SNAPSHOT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+interface SnapshotRow {
+  pda: string;
+  /** Base64 of the raw MarketAccount bytes (anchor layout, incl. discriminator). */
+  data: string;
+}
+
+interface SnapshotPayload {
+  at: number;
+  live: SnapshotRow[];
+  resolved: SnapshotRow[];
+}
+
+export interface MarketSnapshot {
+  at: number;
+  live: LiveMarket[];
+  resolved: LiveMarket[];
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+/** Persist the displayed markets for the next cold load. Best-effort. */
+export async function saveMarketSnapshot(
+  client: PmAmmClient,
+  live: LiveMarket[],
+  resolved: LiveMarket[],
+): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const rows = async (list: LiveMarket[]): Promise<SnapshotRow[]> => {
+      const out: SnapshotRow[] = [];
+      for (const m of list) {
+        const data = await client.program.coder.accounts.encode("market", m.account);
+        out.push({
+          pda: m.pda.toBase58(),
+          data: bytesToBase64(new Uint8Array(data)),
+        });
+      }
+      return out;
+    };
+    const payload: SnapshotPayload = {
+      at: Date.now(),
+      live: await rows(live),
+      resolved: await rows(resolved),
+    };
+    window.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(payload));
+  } catch {
+    // A full quota or a layout change just means no cache this time.
+  }
+}
+
+/** The last saved list, decoded and re-scored for `now`. Null when none. */
+export function loadMarketSnapshot(
+  client: PmAmmClient = getReadOnlyClient(),
+): MarketSnapshot | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return null;
+    const payload = JSON.parse(raw) as SnapshotPayload;
+    if (!payload || typeof payload.at !== "number") return null;
+    if (Date.now() - payload.at > SNAPSHOT_MAX_AGE_MS) return null;
+
+    const now = Math.floor(Date.now() / 1000);
+    const decodeRows = (rows: SnapshotRow[] | undefined): LiveMarket[] =>
+      (rows ?? []).flatMap((row) => {
+        try {
+          const account = client.program.coder.accounts.decode(
+            "market",
+            base64ToBytes(row.data) as unknown as Buffer,
+          ) as MarketAccount;
+          return [toLiveMarket(new PublicKey(row.pda), account, now)];
+        } catch {
+          // One undecodable row (layout change) must not kill the cache.
+          return [];
+        }
+      });
+
+    const live = decodeRows(payload.live)
+      .filter((m) => !m.account.resolved && !m.state.expired && m.state.secondsLeft > 0)
+      .slice(0, 50);
+    const resolved = decodeRows(payload.resolved).slice(0, 20);
+    if (live.length === 0 && resolved.length === 0) return null;
+    return { at: payload.at, live, resolved };
+  } catch {
+    return null;
+  }
 }
 
 // ---- positions -----------------------------------------------------------
@@ -161,26 +350,38 @@ export async function fetchPositions(
     atas.push(getAssociatedTokenAddressSync(m.account.yesMint, owner));
     atas.push(getAssociatedTokenAddressSync(m.account.noMint, owner));
   }
-  const res = await client.connection.getMultipleParsedAccounts(atas);
-  res.value.forEach((info, i) => {
-    const m = markets[Math.floor(i / 2)];
-    const isYes = i % 2 === 0;
-    let amount = 0;
-    try {
-      const parsed = info?.data as unknown as {
-        parsed?: { info?: { tokenAmount?: { amount?: string } } };
-      };
-      amount = Number(parsed?.parsed?.info?.tokenAmount?.amount ?? 0);
-    } catch {
-      amount = 0;
-    }
-    if (amount <= 0) return;
-    const key = m.pda.toBase58();
-    const prev = out.get(key) ?? { pda: m.pda, yes: 0, no: 0 };
-    if (isYes) prev.yes = amount;
-    else prev.no = amount;
-    out.set(key, prev);
-  });
+  // Two ATAs per market (YES + NO) means ~70 markets already exceed the
+  // RPC's 100-key cap on a single getMultipleAccounts call, which fails the
+  // WHOLE market load ("Too many inputs provided; max 100"). Read them 100
+  // at a time instead, keeping the global index so YES/NO still line up.
+  const BATCH = 100;
+  for (let start = 0; start < atas.length; start += BATCH) {
+    if (start > 0) await sleep(BATCH_DELAY_MS);
+    const batch = atas.slice(start, start + BATCH);
+    const res = await client.connection.getMultipleParsedAccounts(batch, {
+      commitment: "confirmed",
+    });
+    res.value.forEach((info, i) => {
+      const index = start + i;
+      const m = markets[Math.floor(index / 2)];
+      const isYes = index % 2 === 0;
+      let amount = 0;
+      try {
+        const parsed = info?.data as unknown as {
+          parsed?: { info?: { tokenAmount?: { amount?: string } } };
+        };
+        amount = Number(parsed?.parsed?.info?.tokenAmount?.amount ?? 0);
+      } catch {
+        amount = 0;
+      }
+      if (amount <= 0) return;
+      const key = m.pda.toBase58();
+      const prev = out.get(key) ?? { pda: m.pda, yes: 0, no: 0 };
+      if (isYes) prev.yes = amount;
+      else prev.no = amount;
+      out.set(key, prev);
+    });
+  }
   return out;
 }
 

@@ -373,11 +373,62 @@ async function runTick(env: Env): Promise<void> {
       console.log(
         `[betify-agent] failed to record verdict for ${row.market_id}: ${err instanceof Error ? err.message : String(err)}`,
       );
+      continue;
+    }
+    // Payouts: each winning token is worth 1 mUSDC, so a winner's
+    // payout = their winning-side shares (already human units).
+    // pm-AMM is claim-based — the app cannot push money to winners;
+    // this only records what each winner is owed so the app can show
+    // it and each winner claims it themselves with one tap.
+    // Losing-side bettors get NO payout row (they won 0). Cancelled
+    // markets get no payouts at all (cancel = refund everyone
+    // off-chain, no winners). INSERT OR IGNORE on the unique
+    // (market_id, user, side) index means a re-run never double-pays.
+    if (result.verdict === "yes" || result.verdict === "no") {
+      try {
+        const bets = await env.DB.prepare(
+          `SELECT user, side, shares
+           FROM prediction_bets
+           WHERE market_id = ? AND side = ?`,
+        )
+          .bind(row.market_id, result.verdict)
+          .all<{ user: string; side: string; shares: number }>();
+        for (const bet of bets.results ?? []) {
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO prediction_payouts
+               (market_id, user, side, shares, payout_usdc, claimed, created_at)
+             VALUES (?, ?, ?, ?, ?, 0, ?)`,
+          )
+            .bind(
+              row.market_id,
+              bet.user,
+              bet.side,
+              bet.shares,
+              bet.shares,
+              Date.now(),
+            )
+            .run();
+        }
+        console.log(
+          `[betify-agent] payouts for ${row.market_id}: ${(bets.results ?? []).length} winning bettor(s), ${result.verdict.toUpperCase()} won.`,
+        );
+      } catch (err) {
+        console.log(
+          `[betify-agent] failed to compute payouts for ${row.market_id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
   }
   console.log(
     `[betify-agent] tick: ${rows.length} market(s) due, ${settled} settled (YES/NO), ${cancelled} cancelled.`,
   );
+}
+
+// Minimal shape of the Cloudflare scheduled event — @cloudflare/workers-types
+// is not installed, so we define only what the handler uses (nothing).
+interface ScheduledEvent {
+  cron: string;
+  scheduledTime: number;
 }
 
 export default {

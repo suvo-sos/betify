@@ -98,6 +98,16 @@ interface RecentEndedRow {
   runTrace: string | null;
 }
 
+/** One row from GET /api/payouts — a winner's payout for a market. */
+interface PayoutRow {
+  marketId: string;
+  question: string;
+  side: string;
+  shares: number;
+  payoutUsdc: number;
+  claimed: boolean;
+}
+
 /**
  * Prediction markets on the PREDICT pm-AMM (Solana devnet).
  *
@@ -199,6 +209,11 @@ export function PredictionMarkets() {
   // Recently ended: ended markets from D1 (table prediction_markets),
   // most recent first. Loaded on mount and refreshed after any resolve.
   const [recentEnded, setRecentEnded] = useState<RecentEndedRow[]>([]);
+
+  // Your winnings: payouts computed by the scheduled agent-cron Worker
+  // after each market's verdict (payout = winning-side shares, each
+  // token worth 1 mUSDC). Unclaimed first, newest first.
+  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
 
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
@@ -403,6 +418,24 @@ export function PredictionMarkets() {
         minOutput(quote),
       );
       setTradeSig(sig);
+      // Record the bet in D1 so the payout system knows who bet what:
+      // the agent-cron computes each winner's payout from these rows
+      // after the verdict. Fire-and-forget — a failed write only logs,
+      // it never blocks the trade.
+      if (burnerPublicKey) {
+        void fetch("/api/bets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: selected.pda.toBase58(),
+            user: burnerPublicKey.toBase58(),
+            side: tradeSide,
+            amountUsdc: amountRaw / 1e6,
+            shares: minOutput(quote) / 1e6,
+            txSig: sig,
+          }),
+        }).catch((e) => console.error("bet record failed", e));
+      }
       await burner.refresh();
       await discoverAll();
     } catch (e) {
@@ -505,6 +538,41 @@ export function PredictionMarkets() {
     }
   }
 
+  /**
+   * Claim a payout from the "Your winnings" block: the payout row only
+   * carries the market PDA (not a LiveMarket), so claim by PDA directly
+   * — same on-chain call as claim(). After the tx succeeds, mark the
+   * payout claimed in D1 so it never shows as unclaimed again.
+   */
+  async function claimPayout(payout: PayoutRow) {
+    if (!burnerClient || !burnerPublicKey) return;
+    const key = `claim:${payout.marketId}`;
+    setActionBusy(key);
+    setActionError(null);
+    setActionSig(null);
+    try {
+      const sig = await burnerClient.send.claimWinnings(
+        new PublicKey(payout.marketId),
+      );
+      setActionSig(sig);
+      await fetch("/api/payouts/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketId: payout.marketId,
+          user: burnerPublicKey.toBase58(),
+        }),
+      }).catch((e) => console.error("payout claim mark failed", e));
+      await burner.refresh();
+      await discoverAll();
+      await loadPayouts();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
   /** Manual resolution by the market's creator (no oracle — you pick). */
   async function resolve(market: LiveMarket, side: "yes" | "no") {
     if (!burnerClient) return;
@@ -537,6 +605,25 @@ export function PredictionMarkets() {
       if (!res.ok) return;
       const data = (await res.json()) as { markets?: RecentEndedRow[] };
       setRecentEnded(data.markets ?? []);
+    } catch {
+      // leave the last list (or the empty state) in place
+    }
+  }, [burnerPublicKey]);
+
+  /**
+   * Your winnings: payouts for this burner wallet, computed by the
+   * scheduled agent-cron Worker after each market's verdict. Silent on
+   * failure — the block just stays empty until the DB is reachable.
+   */
+  const loadPayouts = useCallback(async () => {
+    if (!burnerPublicKey) return;
+    try {
+      const res = await fetch(
+        `/api/payouts?user=${encodeURIComponent(burnerPublicKey.toBase58())}`,
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { payouts?: PayoutRow[] };
+      setPayouts(data.payouts ?? []);
     } catch {
       // leave the last list (or the empty state) in place
     }
@@ -755,6 +842,8 @@ export function PredictionMarkets() {
   autoResolveDbFnRef.current = autoResolveDbExpired;
   const loadRecentEndedRef = useRef(loadRecentEnded);
   loadRecentEndedRef.current = loadRecentEnded;
+  const loadPayoutsRef = useRef(loadPayouts);
+  loadPayoutsRef.current = loadPayouts;
   useEffect(() => {
     if (burner.status !== "ready" || loading) return;
     if (dbResolveRanRef.current) return;
@@ -765,11 +854,15 @@ export function PredictionMarkets() {
           () =>
             void autoResolveDbFnRef
               .current()
-              .then(() => void loadRecentEndedRef.current()),
+              .then(() => {
+                void loadRecentEndedRef.current();
+                void loadPayoutsRef.current();
+              }),
           5000,
         );
       } else {
         void loadRecentEndedRef.current();
+        void loadPayoutsRef.current();
       }
     });
   }, [burner.status, loading]);
@@ -1082,6 +1175,51 @@ export function PredictionMarkets() {
             AI Resolver cancelled {autoCancelled} market{autoCancelled === 1 ? "" : "s"} — no clear
             winner, refund everyone off-chain.
           </p>
+        ) : null}
+        {/* Your winnings: payouts computed by the scheduled agent after
+            each market's verdict (payout = winning-side shares, each
+            token worth 1 mUSDC). One tap claims on-chain; the row is
+            then marked claimed in D1 and never shows as unclaimed again. */}
+        {payouts.length > 0 ? (
+          <div className="mb-3">
+            <h3 className="mb-2 px-1 text-sm font-bold">Your winnings</h3>
+            <div className="flex flex-col gap-2">
+              {payouts.map((payout) => (
+                <Card key={`${payout.marketId}:${payout.side}`} className="py-0">
+                  <CardContent className="flex items-center justify-between gap-2 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold leading-snug">
+                        {payout.question}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {payout.side === "yes" ? "YES" : "NO"} won ·{" "}
+                        {payout.shares.toFixed(2)} shares ·{" "}
+                        <span className="font-semibold text-emerald-600">
+                          ${payout.payoutUsdc.toFixed(2)}
+                        </span>
+                      </p>
+                    </div>
+                    {payout.claimed ? (
+                      <Badge variant="secondary">Claimed</Badge>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-9 shrink-0"
+                        disabled={actionBusy === `claim:${payout.marketId}`}
+                        onClick={() => void claimPayout(payout)}
+                      >
+                        {actionBusy === `claim:${payout.marketId}` ? (
+                          <Loader2Icon className="size-4 animate-spin" />
+                        ) : null}
+                        Claim ${payout.payoutUsdc.toFixed(2)}
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
         ) : null}
         {positionRows.length === 0 ? (
           <p className="px-1 text-sm text-muted-foreground">

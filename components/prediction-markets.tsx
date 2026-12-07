@@ -96,6 +96,8 @@ interface RecentEndedRow {
   verdict: string | null;
   resolvedAt: number | null;
   runTrace: string | null;
+  bettors?: number;
+  totalVolumeUsdc?: number;
 }
 
 /** One row from GET /api/payouts — a winner's payout for a market. */
@@ -475,6 +477,24 @@ export function PredictionMarkets() {
     setGateChecking(false);
     if (!verdict.approved) {
       setGateRejection(verdict.reason);
+      // Record the rejection in D1 anyway: the room never goes
+      // on-chain, so it gets a synthetic id and status "rejected" —
+      // the gatekeeper's decision is still part of the record.
+      if (burnerPublicKey) {
+        void fetch("/api/markets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: `rejected-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`,
+            question: name,
+            creator: burnerPublicKey.toBase58(),
+            durationSecs,
+            gatekeeperApproved: false,
+            gatekeeperReason: verdict.reason,
+            status: "rejected",
+          }),
+        }).catch((e) => console.error("record gatekeeper rejection failed", e));
+      }
       setCreateBusy(false);
       return;
     }
@@ -498,7 +518,9 @@ export function PredictionMarkets() {
       // Record the market in D1 (fire-and-forget — a failed write must
       // never block the create flow). market_id is the market PDA: it is
       // the key every on-chain call needs, and the auto-resolver uses it
-      // to find this market again after it expires.
+      // to find this market again after it expires. The gatekeeper's
+      // approval + reason go with it, so the creation step is in the
+      // agent workflow log too.
       if (burnerPublicKey) {
         void fetch("/api/markets", {
           method: "POST",
@@ -508,6 +530,9 @@ export function PredictionMarkets() {
             question: name,
             creator: burnerPublicKey.toBase58(),
             durationSecs,
+            gatekeeperApproved: verdict.approved,
+            gatekeeperReason: verdict.reason,
+            status: "live",
           }),
         }).catch((e) => console.error("record market failed", e));
       }

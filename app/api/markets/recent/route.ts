@@ -10,6 +10,8 @@ interface RecentRow {
   verdict: string | null;
   resolved_at: number | null;
   run_trace: string | null;
+  bettors: number | null;
+  total_volume_usdc: number | null;
 }
 
 /**
@@ -18,9 +20,11 @@ interface RecentRow {
  * (default 10, max 20). Includes resolved ones with their verdict, so
  * the "Recently ended" section can show YES won / NO won / Cancelled
  * next to markets still waiting for the AI. runTrace is the saved
- * resolver run (JSON steps) when one was stored. Returns
+ * resolver run (JSON steps) when one was stored. Each row also carries
+ * the room's stats from prediction_market_stats (bettors, total
+ * volume) — 0 when nobody has bet yet. Returns
  * { markets: [{ marketId, question, creator, expiresAt, resolved,
- *   verdict, resolvedAt, runTrace }] }.
+ *   verdict, resolvedAt, runTrace, bettors, totalVolumeUsdc }] }.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -37,10 +41,14 @@ export async function GET(req: Request) {
   try {
     const res = await db
       .prepare(
-        `SELECT market_id, question, creator, expires_at, resolved, verdict, resolved_at, run_trace
-         FROM prediction_markets
-         WHERE creator = ? AND expires_at <= ?
-         ORDER BY expires_at DESC
+        `SELECT m.market_id, m.question, m.creator, m.expires_at,
+                m.resolved, m.verdict, m.resolved_at, m.run_trace,
+                COALESCE(s.bettors, 0) AS bettors,
+                COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
+         FROM prediction_markets m
+         LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
+         WHERE m.creator = ? AND m.expires_at <= ?
+         ORDER BY m.expires_at DESC
          LIMIT ?`,
       )
       .bind(creator, Date.now(), limit)
@@ -54,6 +62,8 @@ export async function GET(req: Request) {
       verdict: r.verdict,
       resolvedAt: r.resolved_at,
       runTrace: r.run_trace,
+      bettors: r.bettors ?? 0,
+      totalVolumeUsdc: r.total_volume_usdc ?? 0,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

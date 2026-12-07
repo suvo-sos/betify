@@ -375,6 +375,35 @@ async function runTick(env: Env): Promise<void> {
       );
       continue;
     }
+    // Agent workflow log: the resolver is the agent's second step for
+    // this market — the verdict plus the full run trace, so the whole
+    // "how the agent decided" can be read back from one table. A
+    // failed event insert is only logged; the verdict is already
+    // recorded and must never be blocked by it.
+    try {
+      const verdictLabel =
+        result.verdict === "yes"
+          ? "YES won"
+          : result.verdict === "no"
+            ? "NO won"
+            : "Cancelled";
+      await env.DB.prepare(
+        `INSERT INTO prediction_agent_events
+           (market_id, event_type, summary, detail, created_at)
+         VALUES (?, 'resolver', ?, ?, ?)`,
+      )
+        .bind(
+          row.market_id,
+          `Resolver declared ${verdictLabel}: ${result.reason}`,
+          runTrace,
+          Date.now(),
+        )
+        .run();
+    } catch (err) {
+      console.log(
+        `[betify-agent] failed to log resolver event for ${row.market_id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
     // Payouts: each winning token is worth 1 mUSDC, so a winner's
     // payout = their winning-side shares (already human units).
     // pm-AMM is claim-based — the app cannot push money to winners;
@@ -393,8 +422,12 @@ async function runTick(env: Env): Promise<void> {
         )
           .bind(row.market_id, result.verdict)
           .all<{ user: string; side: string; shares: number }>();
+        // Only rows actually inserted this tick count as paid:
+        // INSERT OR IGNORE reports changes = 0 for a bettor already
+        // paid, so a re-run can never double-pay or double-count.
+        const paid: { user: string; payout_usdc: number }[] = [];
         for (const bet of bets.results ?? []) {
-          await env.DB.prepare(
+          const inserted = await env.DB.prepare(
             `INSERT OR IGNORE INTO prediction_payouts
                (market_id, user, side, shares, payout_usdc, claimed, created_at)
              VALUES (?, ?, ?, ?, ?, 0, ?)`,
@@ -408,10 +441,37 @@ async function runTick(env: Env): Promise<void> {
               Date.now(),
             )
             .run();
+          if ((inserted.meta?.changes ?? 0) === 1) {
+            paid.push({ user: bet.user, payout_usdc: bet.shares });
+          }
         }
+        const totalPaid =
+          Math.round(paid.reduce((s, p) => s + p.payout_usdc, 0) * 100) / 100;
         console.log(
-          `[betify-agent] payouts for ${row.market_id}: ${(bets.results ?? []).length} winning bettor(s), ${result.verdict.toUpperCase()} won.`,
+          `[betify-agent] payouts for ${row.market_id}: ${paid.length} winning bettor(s), ${result.verdict.toUpperCase()} won.`,
         );
+        // Agent workflow log: the payout is the agent's third step —
+        // who won and how much, so the money trail is in the DB.
+        if (paid.length > 0) {
+          try {
+            await env.DB.prepare(
+              `INSERT INTO prediction_agent_events
+                 (market_id, event_type, summary, detail, created_at)
+               VALUES (?, 'payout', ?, ?, ?)`,
+            )
+              .bind(
+                row.market_id,
+                `Paid out $${totalPaid} to ${paid.length} winner(s)`,
+                JSON.stringify(paid),
+                Date.now(),
+              )
+              .run();
+          } catch (err) {
+            console.log(
+              `[betify-agent] failed to log payout event for ${row.market_id}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
       } catch (err) {
         console.log(
           `[betify-agent] failed to compute payouts for ${row.market_id}: ${err instanceof Error ? err.message : String(err)}`,

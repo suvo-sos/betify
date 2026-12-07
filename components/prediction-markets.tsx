@@ -286,6 +286,76 @@ export function PredictionMarkets() {
     return () => clearInterval(t);
   }, []);
 
+  /**
+   * Auto-resolve: after the market list loads or refreshes, any market
+   * this burner wallet created that has now expired gets settled by the
+   * Resolver on its own — no tap needed. YES/NO goes through the
+   * existing on-chain resolve() path; CANCEL makes no on-chain call
+   * (pm-AMM has no on-chain cancel). Runs quietly in the background
+   * and never twice for the same market in one session.
+   */
+  const autoResolveExpired = useCallback(async () => {
+    if (autoRunningRef.current) return;
+    if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return;
+    // A resolve is one small tx — same SOL floor as a trade. Too low
+    // and we leave it for the manual button.
+    if (burner.balances !== null && burner.balances.sol < 0.005) return;
+    const candidates = marketsRef.current.filter((m) => {
+      if (m.account.resolved || !m.state.expired) return false;
+      // The agent waits 5 minutes after expiry before it runs — the
+      // outcome needs time to land in the news first. Too soon and
+      // the market is skipped this poll and picked up later.
+      if (!resolveDue(m.account.endTs.toNumber() * 1000)) return false;
+      if (!m.account.authority.equals(burnerPublicKey)) return false;
+      const pda = m.pda.toBase58();
+      if (autoResolvedRef.current.has(pda)) return false;
+      if (autoCancelledRef.current.has(pda)) return false;
+      if (aiResolvingRef.current === pda) return false;
+      return true;
+    });
+    if (candidates.length === 0) return;
+    autoRunningRef.current = true;
+    setAutoChecking(true);
+    try {
+      // One at a time: Firecrawl 429s on rapid calls, and resolves are
+      // sequential txs.
+      for (const market of candidates) {
+        const pda = market.pda.toBase58();
+        autoResolvedRef.current.add(pda);
+        const steps: ResolverStep[] = [];
+        setRunSteps((prev) => ({ ...prev, [pda]: [] }));
+        setRunActive(pda);
+        try {
+          const result = await resolveMarketWithAI(market.name, (step) => {
+            steps.push(step);
+            pushStep(pda, step);
+          });
+          setAiResult({ ...result, pda });
+          if (result.verdict === "yes" || result.verdict === "no") {
+            await resolve(market, result.verdict);
+            setAutoSettled((n) => n + 1);
+          } else {
+            autoCancelledRef.current.add(pda);
+            setAutoCancelled((n) => n + 1);
+          }
+          // Save the run so the user can re-open it from
+          // "Recently ended" (also marks the market resolved in D1).
+          saveRunTrace(pda, result.verdict, steps);
+        } catch {
+          // One market failing must not block the rest; the manual
+          // AI Resolve button stays as the fallback. Allow a retry on
+          // the next poll by dropping it from the handled set.
+          autoResolvedRef.current.delete(pda);
+        } finally {
+          setRunActive(null);
+        }
+      }
+    } finally {
+      autoRunningRef.current = false;
+      setAutoChecking(false);
+    }
+  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve, pushStep, saveRunTrace]);
+
   // Auto-resolve trigger: runs after every market-list change — initial
   // discovery and each 20s poll — so a market that expires while you
   // are on the page settles itself. The callback no-ops when there is
@@ -546,76 +616,6 @@ export function PredictionMarkets() {
       void loadRecentEnded();
     }
   }
-
-  /**
-   * Auto-resolve: after the market list loads or refreshes, any market
-   * this burner wallet created that has now expired gets settled by the
-   * Resolver on its own — no tap needed. YES/NO goes through the
-   * existing on-chain resolve() path; CANCEL makes no on-chain call
-   * (pm-AMM has no on-chain cancel). Runs quietly in the background
-   * and never twice for the same market in one session.
-   */
-  const autoResolveExpired = useCallback(async () => {
-    if (autoRunningRef.current) return;
-    if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return;
-    // A resolve is one small tx — same SOL floor as a trade. Too low
-    // and we leave it for the manual button.
-    if (burner.balances !== null && burner.balances.sol < 0.005) return;
-    const candidates = marketsRef.current.filter((m) => {
-      if (m.account.resolved || !m.state.expired) return false;
-      // The agent waits 5 minutes after expiry before it runs — the
-      // outcome needs time to land in the news first. Too soon and
-      // the market is skipped this poll and picked up later.
-      if (!resolveDue(m.account.endTs.toNumber() * 1000)) return false;
-      if (!m.account.authority.equals(burnerPublicKey)) return false;
-      const pda = m.pda.toBase58();
-      if (autoResolvedRef.current.has(pda)) return false;
-      if (autoCancelledRef.current.has(pda)) return false;
-      if (aiResolvingRef.current === pda) return false;
-      return true;
-    });
-    if (candidates.length === 0) return;
-    autoRunningRef.current = true;
-    setAutoChecking(true);
-    try {
-      // One at a time: Firecrawl 429s on rapid calls, and resolves are
-      // sequential txs.
-      for (const market of candidates) {
-        const pda = market.pda.toBase58();
-        autoResolvedRef.current.add(pda);
-        const steps: ResolverStep[] = [];
-        setRunSteps((prev) => ({ ...prev, [pda]: [] }));
-        setRunActive(pda);
-        try {
-          const result = await resolveMarketWithAI(market.name, (step) => {
-            steps.push(step);
-            pushStep(pda, step);
-          });
-          setAiResult({ ...result, pda });
-          if (result.verdict === "yes" || result.verdict === "no") {
-            await resolve(market, result.verdict);
-            setAutoSettled((n) => n + 1);
-          } else {
-            autoCancelledRef.current.add(pda);
-            setAutoCancelled((n) => n + 1);
-          }
-          // Save the run so the user can re-open it from
-          // "Recently ended" (also marks the market resolved in D1).
-          saveRunTrace(pda, result.verdict, steps);
-        } catch {
-          // One market failing must not block the rest; the manual
-          // AI Resolve button stays as the fallback. Allow a retry on
-          // the next poll by dropping it from the handled set.
-          autoResolvedRef.current.delete(pda);
-        } finally {
-          setRunActive(null);
-        }
-      }
-    } finally {
-      autoRunningRef.current = false;
-      setAutoChecking(false);
-    }
-  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve, pushStep, saveRunTrace]);
 
   /**
    * DB auto-resolve: fetchLiveMarkets filters OUT expired markets, so a

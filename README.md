@@ -59,8 +59,8 @@ a position.
 
 **Data — honest, no fake numbers**
 - Prices, charts and terminal data load through same-origin server routes
-  that fetch Yahoo Finance server-side (stocks) and Solana market data
-  (perps + prediction markets). If a source returns nothing, the panel says
+  that fetch Yahoo Finance server-side (stocks) and Solana prediction
+  market data. If a source returns nothing, the panel says
   "unavailable" instead of inventing a number.
 
 ## Stack
@@ -97,7 +97,7 @@ GitHub after finishing work.
 ## Status
 
 - ✅ Terminal, canvas, charts, paper trading, AI agents — live
-- 🚧 Solana perps data + prediction markets — in progress for the hackathon
+- 🚧 Solana prediction markets — in progress for the hackathon
 - 🚧 Belief-to-trade agent — in progress for the hackathon
 - 🚧 Wallet connect (Phantom / Solflare) for real on-chain trades
 

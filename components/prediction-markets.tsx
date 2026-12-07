@@ -25,12 +25,15 @@ import {
 } from "@/components/ui/select";
 import {
   Clock01Icon,
+  Pin02Icon,
   PlusSignIcon,
   RefreshIcon,
   Search01Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
+import { toggleBoardPin, useBoardPlaced } from "@/lib/board";
+import { useTouchLayout } from "@/lib/use-touch-layout";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import {
   fetchLiveMarkets,
@@ -118,8 +121,17 @@ interface PayoutRow {
  * can trade in one tap with no wallet install. DEVNET ONLY — the
  * funds are play money with no real value.
  */
-export function PredictionMarkets() {
+export function PredictionMarkets({
+  focusPda,
+  onFocusConsumed,
+}: {
+  /** PDA (base58) of a market to open from the conviction board. */
+  focusPda?: string | null;
+  onFocusConsumed?: () => void;
+} = {}) {
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
+  const [boardPlaced, setBoardPlaced] = useBoardPlaced();
+  const isTouchLayout = useTouchLayout();
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
   const [positions, setPositions] = useState<Map<string, MarketPosition>>(new Map());
@@ -892,6 +904,28 @@ export function PredictionMarkets() {
     });
   }, [burner.status, loading]);
 
+  // Board focus: tapping a board card navigates here with its PDA —
+  // open that market's trade dialog and scroll its row into view.
+  // Consumed once (found or not) so the 20s poll never re-opens it.
+  useEffect(() => {
+    if (!focusPda) return;
+    if (loading) return;
+    const m = markets.find((mk) => mk.pda.toBase58() === focusPda);
+    if (m) {
+      setSelected(m);
+      setTradeSide("yes");
+      setTradeAmount("5");
+      setTradeError(null);
+      setTradeSig(null);
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`market-${focusPda}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+    onFocusConsumed?.();
+  }, [focusPda, markets, loading, onFocusConsumed]);
+
   // Positions joined with their market (live + resolved).
   const positionRows = useMemo(() => {
     const byPda = new Map<string, LiveMarket>();
@@ -1014,8 +1048,9 @@ export function PredictionMarkets() {
             {filteredMarkets.map((m) => {
               const yesPct = Math.round(m.state.price * 100);
               const noPct = 100 - yesPct;
+              const pinned = boardPlaced.some((p) => p.pda === m.pda.toBase58());
               return (
-                <Card key={m.pda.toBase58()} className="py-0">
+                <Card key={m.pda.toBase58()} id={`market-${m.pda.toBase58()}`} className="py-0">
                   <CardContent className="px-4 py-3.5">
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
@@ -1040,19 +1075,40 @@ export function PredictionMarkets() {
                         </span>
                       </span>
                     </div>
-                    <Button
-                      type="button"
-                      className="h-9 w-full"
-                      onClick={() => {
-                        setSelected(m);
-                        setTradeSide("yes");
-                        setTradeAmount("5");
-                        setTradeError(null);
-                        setTradeSig(null);
-                      }}
-                    >
-                      Trade
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        className="h-9 flex-1"
+                        onClick={() => {
+                          setSelected(m);
+                          setTradeSide("yes");
+                          setTradeAmount("5");
+                          setTradeError(null);
+                          setTradeSig(null);
+                        }}
+                      >
+                        Trade
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={pinned ? "default" : "outline"}
+                        size="icon"
+                        className="h-9 w-9 shrink-0"
+                        aria-label={pinned ? `Unpin ${m.name} from board` : `Pin ${m.name} to board`}
+                        title={pinned ? "Pinned to board — tap to unpin" : "Pin to board"}
+                        onClick={() =>
+                          setBoardPlaced(
+                            toggleBoardPin(
+                              boardPlaced,
+                              { pda: m.pda.toBase58(), name: m.name },
+                              isTouchLayout,
+                            ),
+                          )
+                        }
+                      >
+                        <HugeIcon icon={Pin02Icon} size={16} />
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               );

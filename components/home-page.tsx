@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CleanIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, GridViewIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
@@ -21,7 +21,7 @@ import { StockSearch } from "@/components/stock-search";
 import { PredictionMarkets } from "@/components/prediction-markets";
 import { BeliefAgent } from "@/components/belief-agent";
 import { PositionsView } from "@/components/positions-view";
-import { TerminalCanvas, type PlacedCard } from "@/components/terminal-canvas";
+import { ConvictionBoard } from "@/components/conviction-board";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
 import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
@@ -29,7 +29,6 @@ import { HugeIcon } from "@/components/huge-icon";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
 import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
-import { useTouchLayout } from "@/lib/use-touch-layout";
 import { useRouter } from "next/navigation";
 import { Space_Grotesk } from "next/font/google";
 
@@ -70,12 +69,6 @@ export default function Home() {
   const [newsSymbol, setNewsSymbol] = useState<Stock | null>(null);
   const [newsIndustry, setNewsIndustry] = useState<string | null>(null);
   const [aiAttachment, setAiAttachment] = useState<{ title: string; link: string; publisher?: string; publishedAt?: number | null; preview?: string } | null>(null);
-  const [placed, setPlaced] = useState<PlacedCard[]>([]);
-  const [clearSignal, setClearSignal] = useState(0);
-  const zRef = useRef(10);
-  const countRef = useRef(0);
-  const loadedRef = useRef(false);
-  const justLoadedRef = useRef(false);
   const appStateLoadedRef = useRef(false);
   const appStateJustLoadedRef = useRef(false);
   // True once the user has picked a view after mount. The post-sync
@@ -85,7 +78,8 @@ export default function Home() {
   const viewTouchedRef = useRef(false);
   const [syncedReady, setSyncedReady] = useState(false);
   const themeRef = useRef<string | undefined>(undefined);
-  const domainResolveRef = useRef<Set<string>>(new Set());
+  // Market PDA the conviction board asked Predictions to open.
+  const [focusPda, setFocusPda] = useState<string | null>(null);
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -98,7 +92,12 @@ export default function Home() {
   const paperTotalUsd = paperUsdc;
   const fmtUsdShort = (n: number) =>
     `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-  const isTouchLayout = useTouchLayout();
+  // Board card tapped → open that market in Predictions (trade dialog).
+  const openBoardMarket = useCallback((pda: string) => {
+    setFocusPda(pda);
+    setView("predictions");
+  }, []);
+  const consumeFocus = useCallback(() => setFocusPda(null), []);
 
 
   useEffect(() => {
@@ -128,19 +127,9 @@ export default function Home() {
   // save effects must skip once so they don't re-post what was loaded.
   const applyStoredState = useCallback((first: boolean) => {
     if (first) {
-      justLoadedRef.current = true;
       appStateJustLoadedRef.current = true;
     }
     try {
-      const raw = getSyncedValue("stock-canvas-placed");
-      if (raw) {
-        const parsed = JSON.parse(raw) as PlacedCard[];
-        if (Array.isArray(parsed)) {
-          setPlaced(parsed);
-          countRef.current = parsed.length;
-          zRef.current = parsed.reduce((max, c) => Math.max(max, c.z ?? 10), 10);
-        }
-      }
       const appRaw = getSyncedValue(APP_STATE_KEY);
       if (appRaw) {
         const parsed = JSON.parse(appRaw) as PersistedAppState;
@@ -160,7 +149,6 @@ export default function Home() {
     } catch {
       // ignore corrupt storage
     } finally {
-      loadedRef.current = true;
       appStateLoadedRef.current = true;
     }
   }, []);
@@ -199,19 +187,6 @@ export default function Home() {
   }, [theme, syncedReady]);
 
   useEffect(() => {
-    if (!loadedRef.current) return;
-    if (justLoadedRef.current) {
-      justLoadedRef.current = false;
-      return;
-    }
-    try {
-      setSyncedValue("stock-canvas-placed", JSON.stringify(placed));
-    } catch {
-      // ignore storage errors
-    }
-  }, [placed]);
-
-  useEffect(() => {
     if (!appStateLoadedRef.current) return;
     if (appStateJustLoadedRef.current) {
       appStateJustLoadedRef.current = false;
@@ -230,44 +205,8 @@ export default function Home() {
     }
   }, [view, aiAttachment]);
 
-  useEffect(() => {
-    const missing = placed.filter((c) => !c.stock.domain && !domainResolveRef.current.has(c.stock.symbol));
-    if (missing.length === 0) return;
-    for (const c of missing) {
-      domainResolveRef.current.add(c.stock.symbol);
-      void fetch(`/api/stock-domain?symbol=${encodeURIComponent(c.stock.symbol)}&name=${encodeURIComponent(c.stock.name)}`)
-        .then((r) => r.json().catch(() => null))
-        .then((data) => {
-          const domain = typeof (data as { domain?: string } | null)?.domain === "string" ? ((data as { domain: string }).domain || "").trim() : "";
-          if (!domain) return;
-          setPlaced((prev) => prev.map((p) => (p.stock.symbol === c.stock.symbol && !p.stock.domain ? { ...p, stock: { ...p.stock, domain } } : p)));
-        })
-        .catch(() => {});
-    }
-  }, [placed]);
-
-  const addStock = useCallback((stock: Stock) => {
-    setPlaced((prev) => {
-      if (prev.some((c) => c.stock.symbol === stock.symbol)) return prev;
-      countRef.current += 1;
-      zRef.current += 1;
-      const n = countRef.current;
-      // Phones and tablets stack new stocks in one column: the 4-column
-      // grid puts cards 2-4 off-screen on a narrow screen.
-      const x = isTouchLayout ? 48 : 48 + ((n - 1) % 4) * 240;
-      const y = isTouchLayout ? 64 + (n - 1) * 88 : 64 + Math.floor((n - 1) / 4) * 88;
-      return [...prev, { id: `${stock.symbol}-${Date.now()}`, stock, x, y, z: zRef.current }];
-    });
-  }, [isTouchLayout]);
-
-  const clearCanvas = useCallback(() => {
-    setPlaced([]);
-    countRef.current = 0;
-    setClearSignal((n) => n + 1);
-  }, []);
-
   // The Terminal view is gone; opening a stock now shows its news.
-  // (Used by the canvas card menu and the command bar's "Open news".)
+  // (Used by the command bar's "Open news".)
   const openStockNews = useCallback((stock: Stock) => {
     setNewsSymbol(stock);
     setNewsIndustry(null);
@@ -286,11 +225,7 @@ export default function Home() {
         domain: "",
       };
     if (a.type === "news") openStockNews(stock);
-    else if (a.type === "add") {
-      addStock(stock);
-      setView("canvas");
-    }
-  }, [openStockNews, addStock]);
+  }, [openStockNews]);
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
@@ -386,18 +321,6 @@ export default function Home() {
           </span>
         </div>
         <div className="ml-auto hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
-          {view === "canvas" && (
-            <button
-              type="button"
-              aria-label="Clear all canvas stocks"
-              title="Clear all canvas stocks"
-              onClick={clearCanvas}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-            >
-              <HugeIcon icon={CleanIcon} size={18} />
-            </button>
-          )}
-          {view === "canvas" && <StockSearch onAdd={addStock} />}
           {view === "news" && newsControl}
           <button
             type="button"
@@ -427,18 +350,6 @@ export default function Home() {
             <span className="truncate">{currentView.label}</span>
           </span>
           <div className="min-w-0 flex-1" />
-          {view === "canvas" && (
-            <button
-              type="button"
-              aria-label="Clear all canvas stocks"
-              title="Clear all canvas stocks"
-              onClick={clearCanvas}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-            >
-              <HugeIcon icon={CleanIcon} size={18} />
-            </button>
-          )}
-          {view === "canvas" && <StockSearch onAdd={addStock} />}
           {view === "news" && newsControl}
           <button
             type="button"
@@ -453,13 +364,16 @@ export default function Home() {
       <PriceAlertsEngine />
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {view === "predictions" ? (
-          <PredictionMarkets />
+          <PredictionMarkets focusPda={focusPda} onFocusConsumed={consumeFocus} />
         ) : view === "belief" ? (
           <BeliefAgent onNavigate={(v) => setView(v)} />
         ) : view === "positions" ? (
           <PositionsView onNavigate={(v) => setView(v)} />
         ) : view === "canvas" ? (
-          <TerminalCanvas placed={placed} setPlaced={setPlaced} onOpenNews={openStockNews} clearSignal={clearSignal} />
+          <ConvictionBoard
+            onOpenMarket={openBoardMarket}
+            onBrowseMarkets={() => setView("predictions")}
+          />
         ) : view === "news" ? (
           <div className="h-full overflow-y-auto bg-background px-2 py-3 sm:px-4">
             <div className="mx-auto w-full max-w-5xl">

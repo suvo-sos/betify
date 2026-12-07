@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 // working off localStorage and sync failures are swallowed.
 
 export const SYNCED_KEYS: readonly string[] = [
+  "betify-board-placed",
   "stock-app-state",
   "stock-canvas-placed",
   "stock-canvas-stats",

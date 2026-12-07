@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Cancel01Icon,
   News01Icon,
-  PlusSignIcon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
@@ -13,15 +12,15 @@ import { cn } from "@/lib/utils";
 import { HugeIcon } from "./huge-icon";
 import { StockLogo } from "./stock-logo";
 
-export type CommandActionType = "news" | "add";
+export type CommandActionType = "news";
 
 export type CommandAction = { type: CommandActionType; symbol: string; name?: string };
 
 // The Terminal view is gone, so "Open terminal" and "Open financials"
-// (both opened the terminal) are gone too. News and Add to canvas stay.
+// (both opened the terminal) are gone too. The stock canvas is gone as
+// well, so "Add to canvas" is gone — only News stays.
 const ACTIONS: { type: CommandActionType; label: string; icon: IconSvgElement }[] = [
   { type: "news", label: "Open news", icon: News01Icon },
-  { type: "add", label: "Add to canvas", icon: PlusSignIcon },
 ];
 
 const POPULAR = ["AAPL", "NVDA", "TSLA", "0700.HK", "9988.HK", "600519.SS", "300750.SZ", "RELIANCE.NS"];

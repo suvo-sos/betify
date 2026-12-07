@@ -70,8 +70,9 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "general", label: "General" },
 ];
 
-// Every key the canvas persists locally; Reset canvas clears them all.
+// Every key the canvas/board persists locally; Reset canvas clears them all.
 const CANVAS_STORAGE_KEYS = [
+  "betify-board-placed",
   "stock-canvas-placed",
   "stock-canvas-stats",
   "stock-canvas-news",

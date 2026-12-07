@@ -124,6 +124,14 @@
   html {
     font-size: 130%;
   }
+  /* Safety net: nothing on the page may scroll sideways on a phone.
+     The real wide elements are fixed at their source; this only
+     clips any leftover overflow (clip, not hidden, so it never
+     creates a scroll container or breaks sticky/fixed elements). */
+  html,
+  body {
+    overflow-x: clip;
+  }
   * {
     @apply border-border outline-ring/50;
   }

@@ -410,7 +410,7 @@ export function ConvictionBoard({
                     e.stopPropagation();
                     removePin(card.pda);
                   }}
-                  className="shrink-0 rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  className="shrink-0 rounded p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"
                 >
                   <HugeIcon icon={PinOffIcon} size={15} />
                 </button>

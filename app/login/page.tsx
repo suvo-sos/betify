@@ -147,7 +147,7 @@ export default function Login() {
           ))}
         </p>
 
-        <div className="tt-hero-ctas mt-32 flex w-full max-w-md flex-row items-center gap-3">
+        <div className="tt-hero-ctas mt-32 flex w-full max-w-md flex-col items-stretch gap-3 sm:flex-row sm:items-center">
           {/* From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/rude-bear-14
               MIT License, Copyright (c) adamgiebl (Adam Giebl)
               Hover: the inset shadow sweeps up to fill the button (0.5s) with the
@@ -156,7 +156,7 @@ export default function Login() {
             type="button"
             size="lg"
             onClick={() => setPickerOpen(true)}
-            className="h-14 flex-1 gap-2 rounded-full border-0 bg-white text-lg font-bold text-[#0c0e13] shadow-[inset_0_0_0_0_#ACEF3E] transition-[color,box-shadow] duration-500 ease-out hover:bg-white hover:text-[#0c0e13] hover:shadow-[inset_0_-100px_0_0_#ACEF3E] active:scale-90"
+            className="h-14 w-full gap-2 rounded-full border-0 bg-white text-lg font-bold text-[#0c0e13] shadow-[inset_0_0_0_0_#ACEF3E] transition-[color,box-shadow] duration-500 ease-out hover:bg-white hover:text-[#0c0e13] hover:shadow-[inset_0_-100px_0_0_#ACEF3E] active:scale-90 sm:w-auto sm:flex-1"
           >
             <HugeIcon icon={Wallet01Icon} size={20} />
             Connect Wallet
@@ -165,7 +165,7 @@ export default function Login() {
             type="button"
             size="lg"
             onClick={enter}
-            className="h-14 w-auto shrink-0 gap-1.5 rounded-full border-0 bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-[inset_0_0_0_0_#ffffff] transition-[color,box-shadow] duration-500 ease-out hover:bg-[#ACEF3E] hover:text-[#0c0e13] hover:shadow-[inset_0_-100px_0_0_#ffffff] active:scale-90"
+            className="h-14 w-full shrink-0 gap-1.5 rounded-full border-0 bg-[#ACEF3E] px-6 text-base font-bold text-[#0c0e13] shadow-[inset_0_0_0_0_#ffffff] transition-[color,box-shadow] duration-500 ease-out hover:bg-[#ACEF3E] hover:text-[#0c0e13] hover:shadow-[inset_0_-100px_0_0_#ffffff] active:scale-90 sm:w-auto"
           >
             Skip
             <HugeIcon icon={FastForwardIcon} size={18} />

@@ -280,7 +280,7 @@ export function PositionsView({
                               {t.claimed ? "claimed" : v.resolved ? (v.won ? "won" : "lost") : "open"}
                             </Badge>
                           </div>
-                          <div className="mb-1 flex gap-3 text-sm tabular-nums">
+                          <div className="mb-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm tabular-nums">
                             <span className={t.side === "yes" ? "text-emerald-600" : "text-red-500"}>
                               {t.side === "yes" ? "YES" : "NO"} {formatUsdcRaw(t.tokens * 1_000_000)}
                             </span>

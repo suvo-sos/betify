@@ -987,8 +987,9 @@ export function PredictionMarkets({
           </CardContent>
         </Card>
 
-        {/* Header row */}
-        <div className="mb-3 flex items-center gap-2 px-1">
+        {/* Header row — wraps on phones: title + badge on one line,
+            Refresh + Create market drop below instead of overflowing. */}
+        <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
           <h2 className="flex-1 text-base font-bold">Live markets</h2>
           <Badge variant="secondary">devnet</Badge>
           <Button
@@ -1003,7 +1004,7 @@ export function PredictionMarkets({
             ) : (
               <HugeIcon icon={RefreshIcon} size={14} />
             )}
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </Button>
           <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
             <HugeIcon icon={PlusSignIcon} size={14} />
@@ -1180,7 +1181,7 @@ export function PredictionMarkets({
                         <Badge variant="outline">Waiting for AI to decide</Badge>
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs text-muted-foreground">Ended {ended}</span>
                       <div className="flex items-center gap-2">
                         {stepsToShow !== null && stepsToShow.length > 0 ? (

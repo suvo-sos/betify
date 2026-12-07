@@ -2809,14 +2809,14 @@ export function PredictionMarkets({
                   <div className="grid gap-1.5">
                     <Label
                       htmlFor="market-question"
-                      className="text-sm font-medium text-muted-foreground"
+                      className="text-sm font-medium text-foreground"
                     >
                       <HugeIcon icon={HelpCircleIcon} size={15} />
                       Question
                     </Label>
                     <Input
                       id="market-question"
-                      className="text-muted-foreground placeholder:text-muted-foreground/60"
+                      className="text-foreground placeholder:text-muted-foreground/60"
                       aria-invalid={invalidField === "market-question"}
                       value={question}
                       onChange={(e) => {
@@ -2835,25 +2835,25 @@ export function PredictionMarkets({
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="grid gap-1.5">
-                      <Label className="text-sm font-medium text-muted-foreground">
+                      <Label className="text-sm font-medium text-foreground">
                         <HugeIcon icon={PlayIcon} size={15} />
                         Starts
                       </Label>
-                      <div className="flex h-9 items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground">
+                      <div className="flex h-9 items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-foreground">
                         In 5 minutes
                       </div>
                     </div>
                     <div className="grid gap-1.5">
                       <Label
                         htmlFor="market-ends"
-                        className="text-sm font-medium text-muted-foreground"
+                        className="text-sm font-medium text-foreground"
                       >
                         <HugeIcon icon={Calendar03Icon} size={15} />
                         Ends
                       </Label>
                       <Input
                         id="market-ends"
-                        className="text-muted-foreground placeholder:text-muted-foreground/60"
+                        className="text-foreground placeholder:text-muted-foreground/60"
                         aria-invalid={invalidField === "market-ends"}
                         type="datetime-local"
                         step="1"
@@ -2872,14 +2872,14 @@ export function PredictionMarkets({
                   <div className="grid gap-1.5">
                     <Label
                       htmlFor="market-criteria"
-                      className="text-sm font-medium text-muted-foreground"
+                      className="text-sm font-medium text-foreground"
                     >
                       <HugeIcon icon={CheckListIcon} size={15} />
                       Resolution criteria
                     </Label>
                     <Textarea
                       id="market-criteria"
-                      className="text-muted-foreground placeholder:text-muted-foreground/60"
+                      className="text-foreground placeholder:text-muted-foreground/60"
                       aria-invalid={invalidField === "market-criteria"}
                       value={resolutionCriteria}
                       onChange={(e) => {
@@ -2898,14 +2898,14 @@ export function PredictionMarkets({
                   <div className="grid gap-1.5">
                     <Label
                       htmlFor="market-source"
-                      className="text-sm font-medium text-muted-foreground"
+                      className="text-sm font-medium text-foreground"
                     >
                       <HugeIcon icon={Link01Icon} size={15} />
                       Resolution source
                     </Label>
                     <Input
                       id="market-source"
-                      className="text-muted-foreground placeholder:text-muted-foreground/60"
+                      className="text-foreground placeholder:text-muted-foreground/60"
                       aria-invalid={invalidField === "market-source"}
                       value={resolutionSource}
                       onChange={(e) => {

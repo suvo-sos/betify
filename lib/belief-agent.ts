@@ -122,7 +122,9 @@ async function parseWithKilo(
     "side is YES when the belief says the event happens / price goes up, NO when it says the opposite. " +
     "sizeUsdc is a sensible paper-trade size in mUSDC (default 5).";
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25_000);
+  // 60s, not 25s: the free router serves reasoning models and a
+  // 4000-token call took ~30s in testing.
+  const timer = setTimeout(() => controller.abort(), 60_000);
   try {
     const res = await fetch(KILO_URL, {
       method: "POST",
@@ -138,11 +140,11 @@ async function parseWithKilo(
           },
         ],
         temperature: 0.2,
-        // 1500, not 400: the free router serves reasoning models that
+        // 4000, not 1500: the free router serves reasoning models that
         // spend the whole completion budget thinking (reasoning_tokens)
         // and get cut off with finish_reason "length" before writing
         // the parse into `content`. They need room to think AND answer.
-        max_tokens: 1500,
+        max_tokens: 4000,
       }),
       signal: controller.signal,
     });

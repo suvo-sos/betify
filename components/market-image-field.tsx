@@ -73,7 +73,7 @@ export function MarketImageField({
     <div className="grid gap-1.5">
       <Label
         htmlFor="market-image-file"
-        className="text-sm font-medium text-muted-foreground"
+        className="text-sm font-medium text-foreground"
       >
         <HugeIcon icon={Image01Icon} size={15} />
         Cover image (optional)
@@ -158,7 +158,7 @@ export function MarketImageField({
             <span className="text-xs font-medium">
               {uploading ? "Uploading…" : "Choose an image"}
             </span>
-            <span className="truncate text-[11px] text-muted-foreground">
+            <span className="truncate text-[11px] text-foreground">
               JPG, PNG, WebP or GIF, under 5 MB
             </span>
           </label>

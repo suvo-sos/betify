@@ -1,0 +1,1 @@
+{"compatibility_date":"2026-12-01","d1_databases":[{"binding":"DB","database_id":"4b4ffb15-e8ca-496d-8db2-a5f440351811","database_name":"tiger-trade-db"}],"main":"src/index.ts","name":"betify-agent","triggers":{"crons":["*/5 * * * *"]}}

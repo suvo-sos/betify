@@ -1,0 +1,1 @@
+{"description":"Scheduled resolver agent for Betify: every 5 minutes it settles expired prediction markets by web search + AI judgment.","name":"betify-agent","private":true,"scripts":{"deploy":"wrangler deploy"},"version":"1.0.0"}

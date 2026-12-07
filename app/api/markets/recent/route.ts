@@ -22,14 +22,22 @@ interface RecentRow {
  * next to markets still waiting for the AI. runTrace is the saved
  * resolver run (JSON steps) when one was stored. Each row also carries
  * the room's stats from prediction_market_stats (bettors, total
- * volume) — 0 when nobody has bet yet. Returns
- * { markets: [{ marketId, question, creator, expiresAt, resolved,
- *   verdict, resolvedAt, runTrace, bettors, totalVolumeUsdc }] }.
+ * volume) — 0 when nobody has bet yet.
+ *
+ * GET /api/markets/recent?scope=all&limit=10 — the SHARED list: ended
+ * markets for ALL creators (including devnet 'seen' markets the app
+ * recorded while displaying them), most recent first. This is what
+ * every user sees in "Recently ended", so an ended prediction shows
+ * up for everyone at the same time, live, without reloading.
+ * Returns { markets: [{ marketId, question, creator, expiresAt,
+ *   resolved, verdict, resolvedAt, runTrace, bettors,
+ *   totalVolumeUsdc }] }.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
+  const scopeAll = url.searchParams.get("scope") === "all";
   const creator = url.searchParams.get("creator")?.trim() || "";
-  if (!creator) {
+  if (!scopeAll && !creator) {
     return NextResponse.json({ ok: false, error: "Missing creator" }, { status: 400 });
   }
   const limitRaw = parseInt(url.searchParams.get("limit") || "10", 10);
@@ -39,20 +47,35 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "DB unavailable" }, { status: 503 });
   }
   try {
-    const res = await db
-      .prepare(
-        `SELECT m.market_id, m.question, m.creator, m.expires_at,
-                m.resolved, m.verdict, m.resolved_at, m.run_trace,
-                COALESCE(s.bettors, 0) AS bettors,
-                COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
-         FROM prediction_markets m
-         LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
-         WHERE m.creator = ? AND m.expires_at <= ?
-         ORDER BY m.expires_at DESC
-         LIMIT ?`,
-      )
-      .bind(creator, Date.now(), limit)
-      .all<RecentRow>();
+    const res = scopeAll
+      ? await db
+          .prepare(
+            `SELECT m.market_id, m.question, m.creator, m.expires_at,
+                    m.resolved, m.verdict, m.resolved_at, m.run_trace,
+                    COALESCE(s.bettors, 0) AS bettors,
+                    COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
+             FROM prediction_markets m
+             LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
+             WHERE m.expires_at <= ?
+             ORDER BY m.expires_at DESC
+             LIMIT ?`,
+          )
+          .bind(Date.now(), limit)
+          .all<RecentRow>()
+      : await db
+          .prepare(
+            `SELECT m.market_id, m.question, m.creator, m.expires_at,
+                    m.resolved, m.verdict, m.resolved_at, m.run_trace,
+                    COALESCE(s.bettors, 0) AS bettors,
+                    COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
+             FROM prediction_markets m
+             LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
+             WHERE m.creator = ? AND m.expires_at <= ?
+             ORDER BY m.expires_at DESC
+             LIMIT ?`,
+          )
+          .bind(creator, Date.now(), limit)
+          .all<RecentRow>();
     const markets = (res.results ?? []).map((r) => ({
       marketId: r.market_id,
       question: r.question,

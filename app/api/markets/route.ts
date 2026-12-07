@@ -61,21 +61,26 @@ export async function POST(req: Request) {
       .prepare(
         `INSERT OR IGNORE INTO prediction_markets
            (market_id, question, creator, created_at, expires_at, resolved,
-            gatekeeper_approved, gatekeeper_reason, status)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+            gatekeeper_approved, gatekeeper_reason, status, source)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'created')`,
       )
       .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, status)
       .run();
     if (hasGatekeeper) {
       // The gatekeeper verdict belongs on the row even if the market
-      // was already recorded (e.g. a re-post after creation).
+      // was already recorded (e.g. a re-post after creation). A row
+      // first recorded as 'seen' (a devnet market the app displayed)
+      // is upgraded here to a proper created row: source 'created'
+      // and the real creator, so it is never mistaken for a stray
+      // devnet market again.
       await db
         .prepare(
           `UPDATE prediction_markets
-           SET gatekeeper_approved = ?, gatekeeper_reason = ?, status = ?
+           SET gatekeeper_approved = ?, gatekeeper_reason = ?, status = ?,
+               source = 'created', creator = ?
            WHERE market_id = ?`,
         )
-        .bind(gatekeeperApproved, gatekeeperReason, status, marketId)
+        .bind(gatekeeperApproved, gatekeeperReason, status, creator, marketId)
         .run();
       // Agent workflow log: the gatekeeper is the agent's first step
       // for this market — approve or reject, with its reason.

@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  ArrowUpRight01Icon,
   Clock01Icon,
   Pin02Icon,
   PlusSignIcon,
@@ -39,15 +40,20 @@ import {
   fetchLiveMarkets,
   fetchPositions,
   fetchResolvedMarkets,
-  formatTimeLeft,
   formatUsdcRaw,
   getReadOnlyClient,
+  liveTimeLeft,
   toRawUsdc,
   type LiveMarket,
   type MarketPosition,
+  useNow,
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
 import { gatekeepMarket } from "@/lib/gatekeeper";
+import {
+  upcomingFeatured,
+  type FeaturedPrediction,
+} from "@/lib/featured-predictions";
 import { resolveMarketWithAI, type ResolverResult, type ResolverStep } from "@/lib/resolver";
 import { ResolverRun } from "@/components/resolver-run";
 import { cn } from "@/lib/utils";
@@ -114,6 +120,64 @@ interface PayoutRow {
 }
 
 /**
+ * A market this user has SEEN in the live list, remembered in localStorage
+ * (key betify-seen-markets) so it can show up in "Recently ended" once it
+ * expires. marketId is the PDA (base58) — the same key D1 uses — so a
+ * market the user created (already in D1) dedupes cleanly. This is
+ * deliberately local only: writing every devnet test market anyone
+ * watches into D1 would bloat the DB.
+ */
+interface SeenMarket {
+  marketId: string;
+  question: string;
+  expiresAtMs: number;
+}
+
+const SEEN_MARKETS_KEY = "betify-seen-markets";
+const SEEN_MARKETS_MAX = 100;
+
+/** Read the seen store; [] on first run, bad data, or private mode. */
+function loadSeenMarkets(): SeenMarket[] {
+  try {
+    const raw = localStorage.getItem(SEEN_MARKETS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is SeenMarket =>
+        typeof e === "object" &&
+        e !== null &&
+        typeof (e as SeenMarket).marketId === "string" &&
+        typeof (e as SeenMarket).question === "string" &&
+        typeof (e as SeenMarket).expiresAtMs === "number",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Merge freshly seen live markets into the stored list. Fresh entries
+ * overwrite stale ones for the same PDA (same absolute on-chain end
+ * time, re-read). Newest-ending first, capped — oldest dropped.
+ */
+function mergeSeenMarkets(prev: SeenMarket[], live: LiveMarket[]): SeenMarket[] {
+  const byId = new Map<string, SeenMarket>();
+  for (const e of prev) byId.set(e.marketId, e);
+  for (const m of live) {
+    const pda = m.pda.toBase58();
+    byId.set(pda, {
+      marketId: pda,
+      question: m.name,
+      expiresAtMs: m.expiresAtMs,
+    });
+  }
+  return [...byId.values()]
+    .sort((a, b) => b.expiresAtMs - a.expiresAtMs)
+    .slice(0, SEEN_MARKETS_MAX);
+}
+
+/**
  * Prediction markets on the PREDICT pm-AMM (Solana devnet).
  *
  * Trades sign with a burner wallet (lib/burner.ts): a devnet wallet
@@ -140,6 +204,12 @@ export function PredictionMarkets({
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Live clock for the countdowns (see lib/pm-amm useNow/liveTimeLeft):
+  // derived from the absolute on-chain end time, so every user sees the
+  // same live time left. Used ONLY for display; the 20s poll still
+  // refreshes prices/state.
+  const nowMs = useNow();
+
   // Trade dialog
   const [selected, setSelected] = useState<LiveMarket | null>(null);
   const [tradeSide, setTradeSide] = useState<"yes" | "no">("yes");
@@ -163,6 +233,27 @@ export function PredictionMarkets({
   // when it says no.
   const [gateChecking, setGateChecking] = useState(false);
   const [gateRejection, setGateRejection] = useState<string | null>(null);
+
+  // Featured predictions (real news events) — opening the create dialog
+  // from one pre-fills the question and the duration until its end time.
+  // featuredDuration holds a one-off duration (seconds) when the time
+  // until the event is not one of the standard DURATIONS.
+  const [featuredDuration, setFeaturedDuration] = useState<number | null>(null);
+  const featured = useMemo(() => upcomingFeatured(), []);
+  function openFeaturedCreate(pred: FeaturedPrediction) {
+    const secs = Math.max(
+      300,
+      Math.floor((Date.parse(pred.endsAt) - Date.now()) / 1000),
+    );
+    setQuestion(pred.question);
+    setDurationSecs(secs);
+    setFeaturedDuration(DURATIONS.some((d) => d.secs === secs) ? null : secs);
+    setCreateError(null);
+    setCreateSig(null);
+    setCreateMarketId(null);
+    setGateRejection(null);
+    setCreateOpen(true);
+  }
 
   // Claim / resolve
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -224,6 +315,42 @@ export function PredictionMarkets({
   // most recent first. Loaded on mount and refreshed after any resolve.
   const [recentEnded, setRecentEnded] = useState<RecentEndedRow[]>([]);
 
+  // Seen markets: every live market this user has watched, remembered
+  // in localStorage so it can appear in "Recently ended" once it
+  // expires — D1 only holds markets this burner created, so without
+  // this the section is empty for anyone who never created one.
+  const [seenMarkets, setSeenMarkets] = useState<SeenMarket[]>(() =>
+    loadSeenMarkets(),
+  );
+  // Persist whenever it changes (the mount write is a harmless
+  // round-trip). Never blocks the list on a storage failure.
+  useEffect(() => {
+    try {
+      localStorage.setItem(SEEN_MARKETS_KEY, JSON.stringify(seenMarkets));
+    } catch {
+      // private mode — the in-memory list still works for this session.
+    }
+  }, [seenMarkets]);
+
+  // Ended-seen: seen markets whose absolute on-chain end time has passed,
+  // that are no longer in the live list, and that are not already in the
+  // D1 rows (a market the user created must never show twice). Newest
+  // first, top 10. Recomputed every second from the live clock, so a
+  // market flips to "ended" the moment its time passes.
+  const endedSeen = useMemo(() => {
+    const liveIds = new Set(markets.map((m) => m.pda.toBase58()));
+    const dbIds = new Set(recentEnded.map((r) => r.marketId));
+    return seenMarkets
+      .filter(
+        (e) =>
+          e.expiresAtMs <= nowMs &&
+          !liveIds.has(e.marketId) &&
+          !dbIds.has(e.marketId),
+      )
+      .sort((a, b) => b.expiresAtMs - a.expiresAtMs)
+      .slice(0, 10);
+  }, [seenMarkets, markets, recentEnded, nowMs]);
+
   // Your winnings: payouts computed by the scheduled agent-cron Worker
   // after each market's verdict (payout = winning-side shares, each
   // token worth 1 mUSDC). Unclaimed first, newest first.
@@ -232,6 +359,11 @@ export function PredictionMarkets({
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
   const [query, setQuery] = useState("");
+
+  // Last time the displayed markets were recorded in D1 (POST
+  // /api/markets/seen). Throttle: at most once per 60s per session,
+  // so discovery never spams the DB.
+  const lastSeenPostRef = useRef(0);
 
   // Full discovery: fetchAllMarkets is one heavy getProgramAccounts call
   // (10k+ accounts on devnet), so it runs on mount, on manual Refresh,
@@ -247,6 +379,26 @@ export function PredictionMarkets({
         ]);
         setMarkets(live);
         setResolved(res);
+        // Remember what was seen, so expired markets can show up in
+        // "Recently ended" later. Silent — never blocks the list.
+        setSeenMarkets((prev) => mergeSeenMarkets(prev, live));
+        // Record the displayed devnet markets in D1 (source 'seen')
+        // so the scheduled agent ends them on time for EVERY user.
+        // Fire-and-forget, throttled to once per 60s per session.
+        if (live.length > 0 && Date.now() - lastSeenPostRef.current >= 60_000) {
+          lastSeenPostRef.current = Date.now();
+          fetch("/api/markets/seen", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              markets: live.map((m) => ({
+                marketId: m.pda.toBase58(),
+                question: m.name,
+                expiresAt: m.expiresAtMs,
+              })),
+            }),
+          }).catch(() => undefined);
+        }
         setLoadError(null);
         setUpdatedAt(Date.now());
         if (burnerPublicKey) {
@@ -300,6 +452,12 @@ export function PredictionMarkets({
     }
   }, [burnerPublicKey]);
 
+  // Ref to loadRecentEnded, assigned once it is defined below (it is
+  // declared after this effect in the file). The 20s poll reads it so
+  // "Recently ended" updates live — an ended prediction appears for
+  // every user without anyone reloading the app.
+  const loadRecentEndedRef = useRef<() => Promise<void>>(async () => {});
+
   // Initial discovery + 20s light polling, paused while the tab is hidden.
   const discoverRef = useRef(discoverAll);
   discoverRef.current = discoverAll;
@@ -310,6 +468,7 @@ export function PredictionMarkets({
     const tick = () => {
       if (document.visibilityState === "hidden") return;
       void refreshRef.current();
+      void loadRecentEndedRef.current();
     };
     const t = setInterval(tick, POLL_MS);
     return () => clearInterval(t);
@@ -629,23 +788,24 @@ export function PredictionMarkets({
   }
 
   /**
-   * Recently ended: ended markets for this burner wallet from D1, most
-   * recent first (limit 10). Silent on failure — the section just stays
-   * empty until the DB is reachable.
+   * Recently ended: the SHARED ended list from D1 (scope=all — every
+   * creator, including devnet 'seen' markets the app recorded while
+   * displaying them), most recent first (limit 10). Silent on failure
+   * — the section just stays empty until the DB is reachable. The
+   * "AI Resolve" button still only shows for the user's OWN markets
+   * (the row's creator is compared to the burner address at render).
    */
   const loadRecentEnded = useCallback(async () => {
-    if (!burnerPublicKey) return;
     try {
-      const res = await fetch(
-        `/api/markets/recent?creator=${encodeURIComponent(burnerPublicKey.toBase58())}&limit=10`,
-      );
+      const res = await fetch(`/api/markets/recent?scope=all&limit=10`);
       if (!res.ok) return;
       const data = (await res.json()) as { markets?: RecentEndedRow[] };
       setRecentEnded(data.markets ?? []);
     } catch {
       // leave the last list (or the empty state) in place
     }
-  }, [burnerPublicKey]);
+  }, []);
+  loadRecentEndedRef.current = loadRecentEnded;
 
   /**
    * Your winnings: payouts for this burner wallet, computed by the
@@ -699,6 +859,7 @@ export function PredictionMarkets({
       name: decodeName(account.name),
       state: marketState(account, now),
       marketId: account.marketId.toString(),
+      expiresAtMs: account.endTs.toNumber() * 1000,
     };
     await aiResolve(market);
   }
@@ -823,6 +984,7 @@ export function PredictionMarkets({
             name: decodeName(account.name),
             state: marketState(account, now),
             marketId: account.marketId.toString(),
+            expiresAtMs: account.endTs.toNumber() * 1000,
           };
           if (!market.state.expired) {
             // Not actually expired yet — leave it for the live-list pass.
@@ -877,8 +1039,6 @@ export function PredictionMarkets({
   // cancelled markets show their verdict right away.
   const autoResolveDbFnRef = useRef(autoResolveDbExpired);
   autoResolveDbFnRef.current = autoResolveDbExpired;
-  const loadRecentEndedRef = useRef(loadRecentEnded);
-  loadRecentEndedRef.current = loadRecentEnded;
   const loadPayoutsRef = useRef(loadPayouts);
   loadPayoutsRef.current = loadPayouts;
   useEffect(() => {
@@ -978,6 +1138,7 @@ export function PredictionMarkets({
                 type="button"
                 variant="ghost"
                 size="sm"
+                aria-label="Refresh test wallet"
                 onClick={() => void burner.refresh()}
                 disabled={!burnerReady}
               >
@@ -987,15 +1148,62 @@ export function PredictionMarkets({
           </CardContent>
         </Card>
 
+        {/* Featured predictions — real America/Europe news events with
+            real end times. Each one opens the create dialog pre-filled,
+            so it becomes a real on-chain market when created. */}
+        {featured.length > 0 && (
+          <div className="mb-5">
+            <div className="mb-2 flex items-center gap-2 px-1">
+              <h2 className="flex-1 text-base font-bold">Featured predictions</h2>
+            </div>
+            <div className="flex flex-col gap-2">
+              {featured.map((pred) => (
+                <Card key={pred.question} className="py-0">
+                  <CardContent className="flex items-center gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium leading-snug">
+                        {pred.question}
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                        <span>{pred.category}</span>
+                        <span aria-hidden>·</span>
+                        <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                        <span>
+                          ends{" "}
+                          {new Date(pred.endsAt).toLocaleString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => openFeaturedCreate(pred)}
+                    >
+                      <HugeIcon icon={PlusSignIcon} size={14} />
+                      Create market
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Header row — wraps on phones: title + badge on one line,
             Refresh + Create market drop below instead of overflowing. */}
         <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
           <h2 className="flex-1 text-base font-bold">Live markets</h2>
-          <Badge variant="secondary">devnet</Badge>
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            size="icon-sm"
+            aria-label="Refresh markets"
             onClick={() => void discoverAll(true)}
             disabled={refreshing}
           >
@@ -1004,7 +1212,6 @@ export function PredictionMarkets({
             ) : (
               <HugeIcon icon={RefreshIcon} size={14} />
             )}
-            <span className="hidden sm:inline">Refresh</span>
           </Button>
           <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
             <HugeIcon icon={PlusSignIcon} size={14} />
@@ -1057,23 +1264,19 @@ export function PredictionMarkets({
                       <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
                         {m.name}
                       </span>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground">
                         <HugeIcon icon={Clock01Icon} size={13} />
-                        {formatTimeLeft(m.state.secondsLeft)}
+                        {liveTimeLeft(m, nowMs)}
                       </span>
                     </div>
                     <div className="mb-2 flex gap-2">
-                      <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-center">
-                        <span className="block text-[14.3px] font-medium text-emerald-600">YES</span>
-                        <span className="block text-base font-bold tabular-nums text-emerald-600">
-                          {yesPct}%
-                        </span>
+                      <span className="flex-1 rounded-md bg-emerald-500/10 px-2.5 py-2 text-center text-sm text-emerald-600">
+                        <span className="font-medium">YES</span>{" "}
+                        <span className="font-bold tabular-nums">{yesPct}%</span>
                       </span>
-                      <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-1.5 text-center">
-                        <span className="block text-[14.3px] font-medium text-red-500">NO</span>
-                        <span className="block text-base font-bold tabular-nums text-red-500">
-                          {noPct}%
-                        </span>
+                      <span className="flex-1 rounded-md bg-red-500/10 px-2.5 py-2 text-center text-sm text-red-500">
+                        <span className="font-medium">NO</span>{" "}
+                        <span className="font-bold tabular-nums">{noPct}%</span>
                       </span>
                     </div>
                     <div className="flex gap-2">
@@ -1089,6 +1292,7 @@ export function PredictionMarkets({
                         }}
                       >
                         Trade
+                        <HugeIcon icon={ArrowUpRight01Icon} size={15} />
                       </Button>
                       <Button
                         type="button"
@@ -1123,10 +1327,11 @@ export function PredictionMarkets({
           </p>
         ) : null}
 
-        {/* Recently ended — ended markets from D1, most recent first. */}
+        {/* Recently ended — ended markets from D1 (own markets), plus
+            live markets this user watched that have since expired. */}
         <Separator className="my-4" />
         <h2 className="mb-2 px-1 text-base font-bold">Recently ended</h2>
-        {recentEnded.length === 0 ? (
+        {recentEnded.length === 0 && endedSeen.length === 0 ? (
           <p className="px-1 text-sm text-muted-foreground">No markets have ended yet.</p>
         ) : (
           <div className="flex flex-col gap-2">
@@ -1142,7 +1347,7 @@ export function PredictionMarkets({
               // The agent waits 5 minutes after expiry before it runs.
               // While inside that window, show the countdown instead of
               // "Waiting for AI to decide".
-              const waitMs = row.expiresAt + RESOLVE_DELAY_MS - Date.now();
+              const waitMs = row.expiresAt + RESOLVE_DELAY_MS - nowMs;
               const waitMin = Math.max(1, Math.ceil(waitMs / 60000));
               // The run to show for this row: the live run from this
               // session if there is one, else the saved run from D1.
@@ -1182,7 +1387,10 @@ export function PredictionMarkets({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-muted-foreground">Ended {ended}</span>
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                        Ended {ended}
+                      </span>
                       <div className="flex items-center gap-2">
                         {stepsToShow !== null && stepsToShow.length > 0 ? (
                           <Button
@@ -1216,6 +1424,36 @@ export function PredictionMarkets({
                     {showRun && stepsToShow ? (
                       <ResolverRun steps={stepsToShow} running={runActive === pda} />
                     ) : null}
+                  </CardContent>
+                </Card>
+              );
+            })}
+            {/* Watched markets that expired — no verdict here (only the
+                creator's agent can resolve), and no AI Resolve button
+                (only the creator can settle on-chain). Same card style
+                as the D1 rows, plain "Ended" badge. */}
+            {endedSeen.map((entry) => {
+              const ended = new Date(entry.expiresAtMs).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              });
+              return (
+                <Card key={entry.marketId} className="py-0">
+                  <CardContent className="px-4 py-3.5">
+                    <div className="mb-1.5 flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                        {entry.question}
+                      </span>
+                      <Badge variant="outline">Ended</Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                        Ended {ended}
+                      </span>
+                    </div>
                   </CardContent>
                 </Card>
               );
@@ -1332,7 +1570,10 @@ export function PredictionMarkets({
                           {winner === "yes" ? "YES won" : "NO won"}
                         </Badge>
                       ) : (
-                        <Badge variant="outline">{formatTimeLeft(market.state.secondsLeft)}</Badge>
+                        <Badge variant="outline" className="gap-1 tabular-nums">
+                          <HugeIcon icon={Clock01Icon} size={12} />
+                          {liveTimeLeft(market, nowMs)}
+                        </Badge>
                       )}
                     </div>
                     <div className="mb-2 flex gap-3 text-sm tabular-nums">
@@ -1462,7 +1703,10 @@ export function PredictionMarkets({
                   <>
                     YES {Math.round(selected.state.price * 100)}% · NO{" "}
                     {100 - Math.round(selected.state.price * 100)}% ·{" "}
-                    {formatTimeLeft(selected.state.secondsLeft)}
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <HugeIcon icon={Clock01Icon} size={13} />
+                      {liveTimeLeft(selected, nowMs)}
+                    </span>
                   </>
                 ) : null}
               </DialogDescription>
@@ -1611,6 +1855,22 @@ export function PredictionMarkets({
                         {d.label}
                       </SelectItem>
                     ))}
+                    {featuredDuration !== null && (
+                      <SelectItem
+                        key={featuredDuration}
+                        value={String(featuredDuration)}
+                      >
+                        Until{" "}
+                        {new Date(
+                          Date.now() + featuredDuration * 1000,
+                        ).toLocaleString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>

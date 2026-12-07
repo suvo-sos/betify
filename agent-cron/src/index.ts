@@ -77,7 +77,7 @@ const FALLBACK: ResolverResult = {
 };
 
 const RESOLVE_DELAY_MS = 5 * 60 * 1000;
-const PER_TICK_LIMIT = 10;
+const PER_TICK_LIMIT = 5;
 const RUN_TRACE_MAX_CHARS = 100_000;
 
 function text(v: unknown): string {

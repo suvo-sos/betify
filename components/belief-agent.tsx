@@ -29,17 +29,20 @@ import {
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import {
   fetchLiveMarkets,
-  formatTimeLeft,
   formatUsdcRaw,
   getReadOnlyClient,
+  liveTimeLeft,
   toRawUsdc,
   type LiveMarket,
+  useNow,
 } from "@/lib/pm-amm";
 import { minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
 import { parseBelief, type BeliefParse } from "@/lib/belief-agent";
+import { gatekeepMarket } from "@/lib/gatekeeper";
 import {
   placePaperPredictionTrade,
   useBetifyPaper,
@@ -67,6 +70,13 @@ export function BeliefAgent({
 }) {
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
   const paper = useBetifyPaper();
+  // A real wallet connected via the adapter (Phantom / Solflare /
+  // MetaMask) hides all paper trading UI — paper is only for users
+  // who skipped login. The burner wallet does NOT count here.
+  const { connected } = useWallet();
+  // Live clock for the matched-market countdown (absolute on-chain end
+  // time — same live countdown every user sees).
+  const nowMs = useNow();
   const [belief, setBelief] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [thinkingLine, setThinkingLine] = useState("");
@@ -80,16 +90,39 @@ export function BeliefAgent({
   const [placed, setPlaced] = useState<PaperPredictionTrade | null>(null);
   const [onChainSig, setOnChainSig] = useState<string | null>(null);
 
-  // Create-market form (shown when no live market matches).
+  // Create-market form (shown when no live market matches, and on
+  // demand from the matched phase too — the user can always create).
   const [createOpen, setCreateOpen] = useState(false);
   const [durationSecs, setDurationSecs] = useState(86400);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSig, setCreateSig] = useState<string | null>(null);
+  const [gateChecking, setGateChecking] = useState(false);
+  const [gateRejection, setGateRejection] = useState<string | null>(null);
+  const [createMarketId, setCreateMarketId] = useState<number | null>(null);
 
   const burnerReady = burner.status === "ready";
+  const burnerPublicKey = burner.publicKey;
   const burnerSol = burner.balances?.sol ?? 0;
   const canTradeOnChain = burnerReady && burner.client !== null && burnerSol >= 0.005;
+  const canCreateMarket =
+    burnerReady && burner.balances !== null && burner.balances.sol >= 0.05;
+
+  // The question the create dialog is pre-filled with: the market name
+  // the agent parsed out of the belief when it has one, else the belief
+  // itself. Same question the create flow sends on-chain.
+  const createQuestion = useMemo(
+    () => (parse?.marketName ?? belief.trim()).slice(0, 64),
+    [parse, belief],
+  );
+
+  function openCreate() {
+    setCreateError(null);
+    setCreateSig(null);
+    setCreateMarketId(null);
+    setGateRejection(null);
+    setCreateOpen(true);
+  }
 
   const loadMarkets = useCallback(async () => {
     try {
@@ -194,11 +227,50 @@ export function BeliefAgent({
 
   async function createMarket() {
     if (!burner.client) return;
-    const name = belief.trim().slice(0, 64);
+    const name = createQuestion;
     if (!name) return;
     setCreateBusy(true);
     setCreateError(null);
     setCreateSig(null);
+    setCreateMarketId(null);
+    setGateRejection(null);
+    // 1) Gatekeeper first: an independent AI reads the question and
+    // only clear, verifiable YES/NO markets go on-chain. A rejection
+    // stops here — nothing is created. Same flow as Predictions.
+    setGateChecking(true);
+    const verdict = await gatekeepMarket(name);
+    setGateChecking(false);
+    if (!verdict.approved) {
+      setGateRejection(verdict.reason);
+      // Record the rejection in D1 anyway: the room never goes
+      // on-chain, so it gets a synthetic id and status "rejected" —
+      // the gatekeeper's decision is still part of the record.
+      if (burnerPublicKey) {
+        void fetch("/api/markets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: `rejected-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`,
+            question: name,
+            creator: burnerPublicKey.toBase58(),
+            durationSecs,
+            gatekeeperApproved: false,
+            gatekeeperReason: verdict.reason,
+            status: "rejected",
+          }),
+        }).catch((e) => console.error("record gatekeeper rejection failed", e));
+      }
+      setCreateBusy(false);
+      return;
+    }
+    // 2) SOL check, then create on-chain.
+    if (burner.balances !== null && burner.balances.sol < 0.05) {
+      setCreateError(
+        "Creating a market costs ~0.04 SOL in fees — not enough SOL in the test wallet.",
+      );
+      setCreateBusy(false);
+      return;
+    }
     try {
       const res = await burner.client.send.createMarket({
         name,
@@ -207,6 +279,24 @@ export function BeliefAgent({
         depositUsdc: 50,
       });
       setCreateSig(res.signature);
+      setCreateMarketId(res.marketId);
+      // Record the market in D1 (fire-and-forget) so it shows up in
+      // Predictions / Recently ended, with the gatekeeper's approval.
+      if (burnerPublicKey) {
+        void fetch("/api/markets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            marketId: res.marketPda,
+            question: name,
+            creator: burnerPublicKey.toBase58(),
+            durationSecs,
+            gatekeeperApproved: verdict.approved,
+            gatekeeperReason: verdict.reason,
+            status: "live",
+          }),
+        }).catch((e) => console.error("record market failed", e));
+      }
       await burner.refresh();
       await loadMarkets();
     } catch (e) {
@@ -279,12 +369,14 @@ export function BeliefAgent({
                 </Button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Paper mUSDC balance: {paper.paperUsdc.toFixed(2)} ·{" "}
-              {canTradeOnChain
-                ? `Test wallet ready (${burnerSol.toFixed(3)} SOL) — trades go on-chain`
-                : "On-chain needs SOL — the faucet hit its daily cap (retry in ~5h). Paper is the fallback for now."}
-            </p>
+            {!connected ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Paper mUSDC balance: {paper.paperUsdc.toFixed(2)} ·{" "}
+                {canTradeOnChain
+                  ? `Test wallet ready (${burnerSol.toFixed(3)} SOL) — trades go on-chain`
+                  : "On-chain needs SOL — the faucet hit its daily cap (retry in ~5h). Paper is the fallback for now."}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -334,7 +426,7 @@ export function BeliefAgent({
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                   <HugeIcon icon={Clock01Icon} size={13} />
-                  {formatTimeLeft(market.state.secondsLeft)}
+                  {liveTimeLeft(market, nowMs)}
                 </span>
               </div>
               <div className="mb-3 flex gap-2">
@@ -399,7 +491,7 @@ export function BeliefAgent({
                     ? `Place trade on-chain — ${parse.side === "yes" ? "YES" : "NO"} ${amount || "…"} mUSDC`
                     : "Place trade on-chain — no SOL for fees"}
                 </Button>
-                {canTradeOnChain ? (
+                {!connected && canTradeOnChain ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -409,7 +501,7 @@ export function BeliefAgent({
                   >
                     or place a paper trade instead
                   </Button>
-                ) : (
+                ) : !connected ? (
                   <>
                     <p className="text-center text-xs text-muted-foreground">
                       Your test wallet has {burnerSol.toFixed(3)} SOL — the faucet hit its daily
@@ -425,7 +517,16 @@ export function BeliefAgent({
                       Place paper trade instead — {parse.side === "yes" ? "YES" : "NO"} {amount || "…"} mUSDC
                     </Button>
                   </>
-                )}
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11"
+                  onClick={() => openCreate()}
+                >
+                  <HugeIcon icon={PlusSignIcon} size={14} />
+                  Create a new market
+                </Button>
               </div>
             </CardContent>
           </Card>
@@ -444,7 +545,7 @@ export function BeliefAgent({
                 type="button"
                 className="h-10"
                 disabled={!canTradeOnChain}
-                onClick={() => setCreateOpen(true)}
+                onClick={() => openCreate()}
               >
                 <HugeIcon icon={PlusSignIcon} size={14} />
                 Create this market
@@ -474,7 +575,7 @@ export function BeliefAgent({
                 </p>
               ) : null}
               <p className="mb-2 text-sm text-muted-foreground">
-                {placed
+                {placed && !connected
                   ? `Paper balance now ${paper.paperUsdc.toFixed(2)} mUSDC.`
                   : "Check the Predictions view for your position."}
               </p>
@@ -493,7 +594,7 @@ export function BeliefAgent({
           </Card>
         ) : null}
 
-        {recentBeliefTrades.length > 0 ? (
+        {!connected && recentBeliefTrades.length > 0 ? (
           <>
             <Separator className="my-4" />
             <h2 className="mb-2 px-1 text-base font-bold">Recent belief trades</h2>
@@ -516,7 +617,8 @@ export function BeliefAgent({
         ) : null}
       </div>
 
-      {/* Create market dialog (no-match path) */}
+      {/* Create market dialog (no-match path, and the matched phase's
+          "Create a new market" button) */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -529,7 +631,7 @@ export function BeliefAgent({
           <div className="flex flex-col gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">Question</label>
-              <Input value={belief.trim().slice(0, 64)} readOnly />
+              <Input value={createQuestion} readOnly />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">Duration</label>
@@ -559,27 +661,65 @@ export function BeliefAgent({
               Starts at 50% YES · 50 mUSDC liquidity, funded from your test wallet.
             </p>
             {createError ? <p className="text-sm text-destructive">{createError}</p> : null}
+            {gateChecking ? (
+              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <Loader2Icon className="size-4 animate-spin" />
+                Gatekeeper is reviewing your market…
+              </p>
+            ) : null}
+            {gateRejection ? (
+              <p className="text-sm text-destructive">
+                Gatekeeper rejected this market: {gateRejection}
+              </p>
+            ) : null}
             {createSig ? (
-              <p className="text-sm text-muted-foreground">
-                Market created —{" "}
-                <a
-                  href={solscanTxUrl(createSig, "devnet")}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline"
-                >
-                  view on Solscan
-                </a>
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Market created{createMarketId !== null ? ` (#${createMarketId})` : ""} —{" "}
+                  <a
+                    href={solscanTxUrl(createSig, "devnet")}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    view on Solscan
+                  </a>
+                </p>
+                {onNavigate ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      onNavigate("predictions");
+                    }}
+                  >
+                    View in Predictions
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+            {burnerReady && burner.balances && burner.balances.sol < 0.05 ? (
+              <p className="text-sm text-amber-600">
+                Creating a market costs ~0.04 SOL in fees — your test wallet has{" "}
+                {burner.balances.sol.toFixed(3)} SOL and the faucet is capped.
               </p>
             ) : null}
             <Button
               type="button"
               className="h-11"
-              disabled={!burnerReady || createBusy}
+              disabled={!burnerReady || createBusy || !canCreateMarket}
               onClick={() => void createMarket()}
             >
-              {createBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
-              {burnerReady ? "Create market" : "Setting up test wallet…"}
+              {createBusy || gateChecking ? <Loader2Icon className="size-4 animate-spin" /> : null}
+              {gateChecking
+                ? "Gatekeeper is reviewing…"
+                : !burnerReady
+                  ? "Setting up test wallet…"
+                  : !canCreateMarket
+                    ? "Create market — needs SOL"
+                    : "Create market"}
             </Button>
           </div>
         </DialogContent>

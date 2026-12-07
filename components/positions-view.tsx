@@ -9,16 +9,18 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Wallet01Icon } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import {
   fetchLiveMarkets,
   fetchPositions,
   fetchResolvedMarkets,
-  formatTimeLeft,
   formatUsdcRaw,
   getReadOnlyClient,
+  liveTimeLeft,
   type LiveMarket,
   type MarketPosition,
+  useNow,
 } from "@/lib/pm-amm";
 import {
   claimPaperPredictionTrade,
@@ -68,7 +70,14 @@ export function PositionsView({
   onNavigate?: (view: "predictions" | "belief") => void;
 }) {
   const paper = useBetifyPaper();
+  // A real wallet connected via the adapter (Phantom / Solflare /
+  // MetaMask) hides all paper trading UI — paper is only for users
+  // who skipped login. The burner wallet does NOT count here.
+  const { connected } = useWallet();
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
+  // Live clock for the market countdowns (absolute on-chain end time —
+  // same live countdown every user sees).
+  const nowMs = useNow();
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
   const [onChain, setOnChain] = useState<Map<string, MarketPosition>>(new Map());
@@ -177,18 +186,20 @@ export function PositionsView({
     }
   }
 
-  const hasAnything =
-    paper.predTrades.length > 0 || onChainRows.length > 0;
+  const hasAnything = connected
+    ? onChainRows.length > 0
+    : paper.predTrades.length > 0 || onChainRows.length > 0;
 
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
       <div className="mx-auto w-full max-w-2xl">
         <div className="mb-3 flex items-center gap-2 px-1">
           <h2 className="flex-1 text-base font-bold">Positions</h2>
-          <Badge variant="secondary">paper + devnet</Badge>
+          <Badge variant="secondary">{connected ? "devnet" : "paper + devnet"}</Badge>
         </div>
 
-        {/* Totals */}
+        {/* Totals — paper-based, hidden with a real wallet connected. */}
+        {!connected ? (
         <div className="mb-3 grid grid-cols-2 gap-2">
           <Card className="py-0">
             <CardContent className="px-3 py-3">
@@ -213,11 +224,14 @@ export function PositionsView({
             </CardContent>
           </Card>
         </div>
+        ) : null}
 
+        {!connected ? (
         <p className="mb-3 px-1 text-xs text-muted-foreground">
           Paper trades are the fallback while devnet SOL is unavailable — on-chain
           positions appear here once the test wallet can send transactions.
         </p>
+        ) : null}
 
         {loading && !hasAnything ? (
           <p className="px-1 text-sm text-muted-foreground">Loading positions…</p>
@@ -260,8 +274,8 @@ export function PositionsView({
               </p>
             ) : null}
 
-            {/* Paper prediction trades */}
-            {paper.predTrades.length > 0 ? (
+            {/* Paper prediction trades — hidden with a real wallet connected. */}
+            {!connected && paper.predTrades.length > 0 ? (
               <>
                 <h2 className="mb-2 px-1 text-base font-bold">
                   Prediction trades <span className="text-sm font-normal text-muted-foreground">(paper mUSDC · balance {paper.paperUsdc.toFixed(2)})</span>
@@ -294,7 +308,7 @@ export function PositionsView({
                               {v.resolved
                                 ? "Resolved"
                                 : byPda.get(t.pda)
-                                  ? formatTimeLeft(byPda.get(t.pda)!.state.secondsLeft)
+                                  ? liveTimeLeft(byPda.get(t.pda)!, nowMs)
                                   : "Market no longer listed"}
                             </span>
                             {v.resolved && v.won && !t.claimed ? (
@@ -343,7 +357,7 @@ export function PositionsView({
                                 {winner === "yes" ? "YES won" : "NO won"}
                               </Badge>
                             ) : (
-                              <Badge variant="outline">{formatTimeLeft(market.state.secondsLeft)}</Badge>
+                              <Badge variant="outline">{liveTimeLeft(market, nowMs)}</Badge>
                             )}
                           </div>
                           <div className="mb-2 flex gap-3 text-sm tabular-nums">

@@ -345,15 +345,17 @@ export default function Home() {
               <span className="h-4 w-4" />
             )}
           </button>
-          <button
-            type="button"
-            aria-label="Open paper trading"
-            title="Paper trading"
-            onClick={() => setView("positions")}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-900 bg-zinc-900 px-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 dark:border-zinc-300 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-          >
-            {fmtUsdShort(paperTotalUsd)}
-          </button>
+          {!connected ? (
+            <button
+              type="button"
+              aria-label="Open paper trading"
+              title="Paper trading"
+              onClick={() => setView("positions")}
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-900 bg-zinc-900 px-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 dark:border-zinc-300 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+            >
+              {fmtUsdShort(paperTotalUsd)}
+            </button>
+          ) : null}
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
           <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
@@ -562,20 +564,24 @@ export default function Home() {
                   Settings
                 </Button>
               </div>
-              <Separator className="my-2" />
-              {/* Paper trading at the bottom. */}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-[3.25rem] w-full justify-between rounded-xl px-3 text-[1.1375rem]"
-                onClick={() => {
-                  setView("positions");
-                  setMenuOpen(false);
-                }}
-              >
-                <span>Paper trading</span>
-                <Badge variant="secondary">{fmtUsdShort(paperTotalUsd)}</Badge>
-              </Button>
+              {!connected ? (
+                <>
+                  <Separator className="my-2" />
+                  {/* Paper trading at the bottom. */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-[3.25rem] w-full justify-between rounded-xl px-3 text-[1.1375rem]"
+                    onClick={() => {
+                      setView("positions");
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span>Paper trading</span>
+                    <Badge variant="secondary">{fmtUsdShort(paperTotalUsd)}</Badge>
+                  </Button>
+                </>
+              ) : null}
             </div>
           </ScrollArea>
           {/* Account — pinned to the bottom of the drawer. Shows the

@@ -14,6 +14,7 @@
 
 import { AnchorProvider, type Wallet as AnchorWallet } from "@anchor-lang/core";
 import { Connection, PublicKey } from "@solana/web3.js";
+import { useEffect, useState } from "react";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PmAmmClient, decodeName } from "@pm-amm/sdk";
 import type { MarketAccount } from "@pm-amm/sdk";
@@ -80,6 +81,10 @@ export interface LiveMarket {
   state: MarketState;
   /** On-chain market id as a string — u64 ids can exceed 2^53, so never .toNumber() them. */
   marketId: string;
+  /** Absolute on-chain end time in ms (account.endTs). The live countdown
+   * is derived from this, never from a per-load snapshot, so every user
+   * sees the same time left for the same market. */
+  expiresAtMs: number;
 }
 
 /**
@@ -101,6 +106,7 @@ export async function fetchLiveMarkets(
       name: decodeName(account.name),
       state: marketState(account, now),
       marketId: account.marketId.toString(),
+      expiresAtMs: account.endTs.toNumber() * 1000,
     }))
     .filter((m) => !m.account.resolved && !m.state.expired && m.state.secondsLeft > 0)
     .sort((a, b) => a.state.secondsLeft - b.state.secondsLeft)
@@ -120,6 +126,7 @@ export async function fetchResolvedMarkets(
       name: decodeName(account.name),
       state: marketState(account, now),
       marketId: account.marketId.toString(),
+      expiresAtMs: account.endTs.toNumber() * 1000,
     }))
     .filter((m) => m.account.resolved && (m.account.winningSide === 1 || m.account.winningSide === 2))
     .sort((a, b) => b.account.endTs.toNumber() - a.account.endTs.toNumber())
@@ -187,6 +194,27 @@ export function formatTimeLeft(secondsLeft: number): string {
   if (h > 0) return `${h}h ${m}m left`;
   if (m > 0) return `${m}m left`;
   return `${secondsLeft}s left`;
+}
+
+/**
+ * Live clock, 1 tick per second, for countdown display only. Pair with
+ * liveTimeLeft: the countdown is derived from the absolute on-chain end
+ * time (market.expiresAtMs), never from the per-load state.secondsLeft
+ * snapshot, so every user sees the same live time left for the same
+ * market. The 20s poll still refreshes prices/state.
+ */
+export function useNow(): number {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return nowMs;
+}
+
+/** Live countdown string for a market, from its absolute on-chain end time. */
+export function liveTimeLeft(m: LiveMarket, nowMs: number): string {
+  return formatTimeLeft(Math.max(0, Math.floor((m.expiresAtMs - nowMs) / 1000)));
 }
 
 /** Raw 6-dp units → human mUSDC (e.g. 5_000_000 → "5"). */

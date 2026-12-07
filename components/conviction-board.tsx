@@ -12,11 +12,12 @@ import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import {
   fetchLiveMarkets,
   fetchPositions,
-  formatTimeLeft,
   formatUsdcRaw,
   getReadOnlyClient,
+  liveTimeLeft,
   type LiveMarket,
   type MarketPosition,
+  useNow,
 } from "@/lib/pm-amm";
 import { fetchMarkets, marketState } from "@/lib/pm-amm-helpers";
 import { useTouchLayout } from "@/lib/use-touch-layout";
@@ -44,6 +45,9 @@ export function ConvictionBoard({
   const [boardPlaced, setBoardPlaced] = useBoardPlaced();
   const paper = useBetifyPaper();
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
+  // Live clock for the pinned-card countdowns (absolute on-chain end
+  // time — same live countdown every user sees).
+  const nowMs = useNow();
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [onChain, setOnChain] = useState<Map<string, MarketPosition>>(new Map());
 
@@ -96,6 +100,7 @@ export function ConvictionBoard({
               name: decodeName(account.name),
               state: marketState(account, now),
               marketId: account.marketId.toString(),
+              expiresAtMs: account.endTs.toNumber() * 1000,
             },
           ];
         });
@@ -433,7 +438,7 @@ export function ConvictionBoard({
                   </div>
                   <div className="flex items-center gap-1 text-xs text-muted-foreground">
                     <HugeIcon icon={Clock01Icon} size={13} />
-                    {formatTimeLeft(live.state.secondsLeft)}
+                    {liveTimeLeft(live, nowMs)}
                   </div>
                 </>
               ) : (

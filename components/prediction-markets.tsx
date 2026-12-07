@@ -111,6 +111,20 @@ export function PredictionMarkets() {
   const [aiResult, setAiResult] = useState<
     (ResolverResult & { pda: string }) | null
   >(null);
+  const aiResolvingRef = useRef<string | null>(null);
+  aiResolvingRef.current = aiResolving;
+
+  // Auto-resolve: when a market you created expires while you are on
+  // this page, the Resolver settles it by itself — no tap needed.
+  // PDAs already auto-handled this session, so the 20s poll never
+  // re-runs the Resolver on the same market. CANCELLED markets stay
+  // expired+unresolved on-chain, so they need their own set too.
+  const autoResolvedRef = useRef<Set<string>>(new Set());
+  const autoCancelledRef = useRef<Set<string>>(new Set());
+  const autoRunningRef = useRef(false);
+  const [autoChecking, setAutoChecking] = useState(false);
+  const [autoSettled, setAutoSettled] = useState(0);
+  const [autoCancelled, setAutoCancelled] = useState(0);
 
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
@@ -197,6 +211,16 @@ export function PredictionMarkets() {
     const t = setInterval(tick, POLL_MS);
     return () => clearInterval(t);
   }, []);
+
+  // Auto-resolve trigger: runs after every market-list change — initial
+  // discovery and each 20s poll — so a market that expires while you
+  // are on the page settles itself. The callback no-ops when there is
+  // nothing expired that you created.
+  const autoResolveFnRef = useRef(autoResolveExpired);
+  autoResolveFnRef.current = autoResolveExpired;
+  useEffect(() => {
+    void autoResolveFnRef.current();
+  }, [markets]);
 
   // Search within the shown markets (soonest-ending 50).
   const filteredMarkets = useMemo(() => {
@@ -361,6 +385,61 @@ export function PredictionMarkets() {
       setAiResolving(null);
     }
   }
+
+  /**
+   * Auto-resolve: after the market list loads or refreshes, any market
+   * this burner wallet created that has now expired gets settled by the
+   * Resolver on its own — no tap needed. YES/NO goes through the
+   * existing on-chain resolve() path; CANCEL makes no on-chain call
+   * (pm-AMM has no on-chain cancel). Runs quietly in the background
+   * and never twice for the same market in one session.
+   */
+  const autoResolveExpired = useCallback(async () => {
+    if (autoRunningRef.current) return;
+    if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return;
+    // A resolve is one small tx — same SOL floor as a trade. Too low
+    // and we leave it for the manual button.
+    if (burner.balances !== null && burner.balances.sol < 0.005) return;
+    const candidates = marketsRef.current.filter((m) => {
+      if (m.account.resolved || !m.state.expired) return false;
+      if (!m.account.authority.equals(burnerPublicKey)) return false;
+      const pda = m.pda.toBase58();
+      if (autoResolvedRef.current.has(pda)) return false;
+      if (autoCancelledRef.current.has(pda)) return false;
+      if (aiResolvingRef.current === pda) return false;
+      return true;
+    });
+    if (candidates.length === 0) return;
+    autoRunningRef.current = true;
+    setAutoChecking(true);
+    try {
+      // One at a time: Firecrawl 429s on rapid calls, and resolves are
+      // sequential txs.
+      for (const market of candidates) {
+        const pda = market.pda.toBase58();
+        autoResolvedRef.current.add(pda);
+        try {
+          const result = await resolveMarketWithAI(market.name);
+          setAiResult({ ...result, pda });
+          if (result.verdict === "yes" || result.verdict === "no") {
+            await resolve(market, result.verdict);
+            setAutoSettled((n) => n + 1);
+          } else {
+            autoCancelledRef.current.add(pda);
+            setAutoCancelled((n) => n + 1);
+          }
+        } catch {
+          // One market failing must not block the rest; the manual
+          // AI Resolve button stays as the fallback. Allow a retry on
+          // the next poll by dropping it from the handled set.
+          autoResolvedRef.current.delete(pda);
+        }
+      }
+    } finally {
+      autoRunningRef.current = false;
+      setAutoChecking(false);
+    }
+  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve]);
 
   // Positions joined with their market (live + resolved).
   const positionRows = useMemo(() => {
@@ -553,6 +632,22 @@ export function PredictionMarkets() {
             >
               view on Solscan
             </a>
+          </p>
+        ) : null}
+        {autoChecking ? (
+          <p className="mb-2 px-1 text-xs text-muted-foreground">
+            Resolver is checking expired markets…
+          </p>
+        ) : null}
+        {autoSettled > 0 ? (
+          <p className="mb-2 px-1 text-xs text-muted-foreground">
+            AI Resolver settled {autoSettled} market{autoSettled === 1 ? "" : "s"} automatically.
+          </p>
+        ) : null}
+        {autoCancelled > 0 ? (
+          <p className="mb-2 px-1 text-xs text-muted-foreground">
+            AI Resolver cancelled {autoCancelled} market{autoCancelled === 1 ? "" : "s"} — no clear
+            winner, refund everyone off-chain.
           </p>
         ) : null}
         {positionRows.length === 0 ? (

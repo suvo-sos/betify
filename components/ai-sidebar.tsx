@@ -5,7 +5,6 @@ import {
   AiBrain01Icon,
   AiChat02Icon,
   ArrowLeft01Icon,
-  ArrowUp02Icon,
   Cancel01Icon,
   Copy01Icon,
   Delete02Icon,
@@ -14,10 +13,37 @@ import {
   StopIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
+import { ArrowUpIcon, ChevronDownIcon, FileTextIcon, XIcon } from "lucide-react";
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+} from "@/components/ui/attachment";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@/components/ui/input-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
+import { Spinner } from "@/components/ui/spinner";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai/conversation";
 import { AiPredictionWarning, Message, MessageAction, MessageActions, MessageContent, MessageResponse } from "@/components/ai/message";
 import { AI_AGENTS, getAgent, type AiAgentId } from "@/lib/ai-agents";
@@ -127,6 +153,7 @@ export function AiSidebar({
   open: controlledOpen,
   onOpenChange,
   hideTrigger,
+  inline,
 }: {
   attachment?: AiAttachment | null;
   onClearAttachment?: () => void;
@@ -137,6 +164,9 @@ export function AiSidebar({
   onOpenChange?: (open: boolean) => void;
   // Hide the built-in trigger button (the parent renders its own button).
   hideTrigger?: boolean;
+  // Render the chat as normal page content (a view inside the app shell)
+  // instead of the fixed slide-over panel.
+  inline?: boolean;
 } = {}) {
   const [internalOpen, setInternalOpen] = React.useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -161,8 +191,10 @@ export function AiSidebar({
   const abortRef = React.useRef<AbortController | null>(null);
   const [copiedIdx, setCopiedIdx] = React.useState<number | null>(null);
   const [effort, setEffort] = React.useState(efforts[1].id);
-  // Default shadcn Textarea composer (replaces the AI-kit PromptInput):
-  // plain controlled value, Enter sends, Shift+Enter newline.
+  const currentEffort = efforts.find((e) => e.id === effort) ?? efforts[1];
+  // shadcn InputGroup composer with an Attachment for the news chip,
+  // an Effort dropdown and a round send/stop button. Enter sends,
+  // Shift+Enter inserts a newline.
   const [input, setInput] = React.useState("");
   const prefsInitRef = React.useRef(false);
   const historyLoadedRef = React.useRef(false);
@@ -436,6 +468,344 @@ export function AiSidebar({
     }
   }, [pushError]);
 
+  const panel = (
+    <div className="flex h-full min-h-0 flex-col gap-2 p-2 sm:gap-3 sm:p-3">
+      {/* Header — agent picker, new chat, history */}
+      <Card className="shrink-0 gap-0 bg-transparent py-0 shadow-none">
+        <CardContent className="flex items-center gap-2 p-2">
+          {historyOpen ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Back to chat"
+                onClick={() => setHistoryOpen(false)}
+              >
+                <HugeIcon icon={ArrowLeft01Icon} size={16} />
+              </Button>
+              <span className="min-w-0 flex-1 px-1 text-sm font-semibold">
+                Chat history
+              </span>
+              <Badge variant="secondary" className="shrink-0 tabular-nums">
+                {chats.length}
+              </Badge>
+            </>
+          ) : (
+            <>
+              <div className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg">
+                <HugeIcon icon={AiChat02Icon} size={18} />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <Select
+                  value={agentId}
+                  onValueChange={(v) => switchAgent(v as AiAgentId)}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="data-[size=sm]:h-6 w-full min-w-0 gap-1 border-0 bg-transparent px-0 py-0 text-sm font-semibold shadow-none focus-visible:ring-0 [&>svg]:size-3.5"
+                    aria-label="Agent"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AI_AGENTS.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground truncate text-xs">
+                  {agent.description}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="New chat"
+                title="New chat"
+                onClick={startNewChat}
+              >
+                <HugeIcon icon={PlusSignIcon} size={15} />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Chat history"
+                title="Chat history"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <HugeIcon icon={HistoryIcon} size={15} />
+              </Button>
+            </>
+          )}
+          {!inline ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close AI sidebar"
+              onClick={() => setOpen(false)}
+            >
+              <HugeIcon icon={Cancel01Icon} size={16} />
+            </Button>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {historyOpen ? (
+        <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-transparent py-0 shadow-none">
+          {chats.length === 0 ? (
+            <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm">
+              <HugeIcon icon={HistoryIcon} size={22} />
+              No chats yet.
+            </div>
+          ) : (
+            <ScrollArea className="h-full">
+              <ul className="divide-border flex flex-col divide-y">
+                {chats.map((chat) => (
+                  <li
+                    key={chat.id}
+                    className="flex items-center gap-1 pr-1.5 pl-3"
+                  >
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 py-2.5 text-left"
+                      onClick={() => openChat(chat)}
+                    >
+                      <p className="truncate text-sm font-medium">
+                        {chat.title}
+                      </p>
+                      <p className="text-muted-foreground truncate text-xs">
+                        {getAgent(chat.agentId).name} ·{" "}
+                        {formatChatDate(chat.updatedAt)}
+                      </p>
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Delete chat"
+                      onClick={() => deleteChat(chat.id)}
+                    >
+                      <HugeIcon icon={Delete02Icon} size={15} />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </ScrollArea>
+          )}
+        </Card>
+      ) : (
+        <>
+          <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-transparent py-0 shadow-none">
+            <Conversation className="min-h-0 flex-1">
+              <ConversationContent className="gap-5 px-4 py-4">
+                {messages.map((m, i) => {
+                    if (
+                      loading &&
+                      i === messages.length - 1 &&
+                      m.role === "assistant" &&
+                      !m.content
+                    )
+                      return null;
+                    if (m.role === "user") {
+                      return (
+                        <Message key={i} from="user">
+                          <MessageContent>{m.content}</MessageContent>
+                        </Message>
+                      );
+                    }
+                    return (
+                      <Message key={i} from="assistant">
+                        <MessageContent>
+                          <MessageResponse>{m.content}</MessageResponse>
+                        </MessageContent>
+                        {m.content && (
+                          <MessageActions className="justify-end">
+                            <MessageAction
+                              tooltip="Copy"
+                              label="Copy message"
+                              onClick={() => void copyMessage(m.content, i)}
+                            >
+                              <HugeIcon
+                                icon={copiedIdx === i ? Tick01Icon : Copy01Icon}
+                                size={14}
+                              />
+                            </MessageAction>
+                          </MessageActions>
+                        )}
+                        {/* Warning label at the end of every AI reply
+                            (never on the user's own messages, and not
+                            on error / empty replies). It is UI only —
+                            not part of the message text. */}
+                        {m.content &&
+                          !m.content.startsWith("Error:") &&
+                          m.content !== "No response." && (
+                            <AiPredictionWarning />
+                          )}
+                      </Message>
+                    );
+                  })}
+                {loading &&
+                  messages[messages.length - 1]?.role === "assistant" &&
+                  !messages[messages.length - 1]?.content && (
+                    <Message from="assistant">
+                      <MessageContent>
+                        <p className="text-muted-foreground flex items-center gap-2 text-sm">
+                          <Spinner />
+                          Thinking…
+                        </p>
+                      </MessageContent>
+                    </Message>
+                  )}
+              </ConversationContent>
+              <ConversationScrollButton />
+            </Conversation>
+          </Card>
+
+          {/* Composer */}
+          <form
+            className="shrink-0"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit();
+            }}
+          >
+            <InputGroup className="bg-sidebar-accent">
+              {attachment && (
+                <InputGroupAddon align="block-start">
+                  <Attachment size="sm" className="max-w-full">
+                    <AttachmentMedia>
+                      <FileTextIcon />
+                    </AttachmentMedia>
+                    <AttachmentContent>
+                      <AttachmentTitle>{attachment.title}</AttachmentTitle>
+                      <AttachmentDescription>
+                        {[
+                          attachment.publisher,
+                          attachment.publishedAt
+                            ? new Date(
+                                attachment.publishedAt,
+                              ).toLocaleDateString()
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </AttachmentDescription>
+                    </AttachmentContent>
+                    <AttachmentActions>
+                      <AttachmentAction
+                        aria-label="Remove attached news"
+                        onClick={() => onClearAttachment?.()}
+                      >
+                        <XIcon />
+                      </AttachmentAction>
+                    </AttachmentActions>
+                  </Attachment>
+                </InputGroupAddon>
+              )}
+
+              <InputGroupTextarea
+                name="message"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSubmit();
+                  }
+                }}
+                placeholder={agent.placeholder}
+                className="max-h-40 min-h-[57.2px] p-3 text-sm"
+              />
+
+              <InputGroupAddon align="block-end">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <InputGroupButton
+                      size="sm"
+                      variant="outline"
+                      className="rounded-full"
+                      aria-label={`Effort: ${currentEffort.name}`}
+                    >
+                      <HugeIcon
+                        icon={AiBrain01Icon}
+                        size={13}
+                        className="text-muted-foreground"
+                      />
+                      <span className="text-muted-foreground">Effort</span>
+                      {currentEffort.name}
+                      <ChevronDownIcon />
+                    </InputGroupButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-36">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>Effort</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={effort}
+                        onValueChange={setEffort}
+                      >
+                        {efforts.map((e) => (
+                          <DropdownMenuRadioItem key={e.id} value={e.id}>
+                            {e.name}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <div className="ml-auto">
+                  {loading ? (
+                    <InputGroupButton
+                      type="button"
+                      size="icon-sm"
+                      variant="default"
+                      className="rounded-full"
+                      aria-label="Stop"
+                      onClick={stop}
+                    >
+                      <HugeIcon
+                        icon={StopIcon}
+                        size={14}
+                        className="[&_path]:fill-current [&_path]:stroke-none"
+                      />
+                    </InputGroupButton>
+                  ) : (
+                    <InputGroupButton
+                      type="submit"
+                      size="icon-sm"
+                      variant="default"
+                      className="rounded-full"
+                      aria-label="Send"
+                      disabled={!input.trim()}
+                    >
+                      <ArrowUpIcon />
+                    </InputGroupButton>
+                  )}
+                </div>
+              </InputGroupAddon>
+            </InputGroup>
+          </form>
+        </>
+      )}
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+        <div className="mx-auto flex h-full w-full max-w-3xl flex-col">
+          {panel}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       {!hideTrigger && (
@@ -443,7 +813,7 @@ export function AiSidebar({
           type="button"
           variant="outline"
           size="icon"
-          aria-label="Open AI sidebar"
+          aria-label="Open Betify Predict God"
           onClick={() => setOpen(true)}
           className="h-7 w-7 bg-card"
         >
@@ -462,213 +832,9 @@ export function AiSidebar({
             className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col border-l border-border bg-background shadow-2xl"
             role="dialog"
             aria-modal="true"
-            aria-label="AI assistant"
+            aria-label="Betify Predict God"
           >
-            <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
-              {historyOpen ? (
-                <>
-                  <Button type="button" variant="ghost" size="icon" aria-label="Back to chat" onClick={() => setHistoryOpen(false)}>
-                    <HugeIcon icon={ArrowLeft01Icon} size={18} />
-                  </Button>
-                  <span className="min-w-0 flex-1 px-2 text-sm font-medium">History</span>
-                </>
-              ) : (
-                <>
-                  <Select value={agentId} onValueChange={(v) => switchAgent(v as AiAgentId)}>
-                    <SelectTrigger className="h-9 min-w-0 flex-1 border-0 bg-transparent px-2 text-sm font-medium shadow-none focus-visible:ring-0" aria-label="Agent">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {AI_AGENTS.map((a) => (
-                        <SelectItem key={a.id} value={a.id}>
-                          {a.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button type="button" variant="ghost" size="icon" aria-label="New chat" onClick={startNewChat}>
-                    <HugeIcon icon={PlusSignIcon} size={18} />
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" aria-label="Chat history" onClick={() => setHistoryOpen(true)}>
-                    <HugeIcon icon={HistoryIcon} size={18} />
-                  </Button>
-                </>
-              )}
-              <Button type="button" variant="ghost" size="icon" aria-label="Close AI sidebar" onClick={() => setOpen(false)}>
-                <HugeIcon icon={Cancel01Icon} size={18} />
-              </Button>
-            </div>
-
-            {historyOpen ? (
-              <ScrollArea className="min-h-0 flex-1">
-                <div className="space-y-1 px-3 py-3">
-                  {chats.length === 0 ? (
-                    <p className="px-2 py-6 text-center text-sm text-muted-foreground">No chats yet.</p>
-                  ) : (
-                    chats.map((chat) => (
-                      <div
-                        key={chat.id}
-                        className="group flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-accent"
-                      >
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => openChat(chat)}
-                        >
-                          <div className="truncate text-sm font-medium">{chat.title}</div>
-                          <div className="truncate text-xs text-muted-foreground">
-                            {getAgent(chat.agentId).name} · {formatChatDate(chat.updatedAt)}
-                          </div>
-                        </button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Delete chat"
-                          className="h-7 w-7 shrink-0 opacity-60 hover:opacity-100"
-                          onClick={() => deleteChat(chat.id)}
-                        >
-                          <HugeIcon icon={Delete02Icon} size={16} />
-                        </Button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </ScrollArea>
-            ) : (
-              <>
-                <Conversation className="min-h-0 flex-1">
-                  <ConversationContent className="px-4 py-4">
-                    {messages.length === 0 && !loading ? (
-                      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-                        <HugeIcon icon={AiChat02Icon} size={28} className="text-muted-foreground" />
-                        <p className="text-sm font-medium">{agent.name}</p>
-                        <p className="text-sm text-muted-foreground">{agent.description}</p>
-                      </div>
-                    ) : (
-                      messages.map((m, i) => {
-                        if (loading && i === messages.length - 1 && m.role === "assistant" && !m.content) return null;
-                        if (m.role === "user") {
-                          return (
-                            <Message key={i} from="user">
-                              <MessageContent>{m.content}</MessageContent>
-                            </Message>
-                          );
-                        }
-                        return (
-                          <Message key={i} from="assistant">
-                            <MessageContent>
-                              <MessageResponse>{m.content}</MessageResponse>
-                            </MessageContent>
-                            {m.content && (
-                              <MessageActions className="justify-end">
-                                <MessageAction
-                                  tooltip="Copy"
-                                  label="Copy message"
-                                  onClick={() => void copyMessage(m.content, i)}
-                                >
-                                  <HugeIcon icon={copiedIdx === i ? Tick01Icon : Copy01Icon} size={14} />
-                                </MessageAction>
-                              </MessageActions>
-                            )}
-                            {/* Warning label at the end of every AI reply
-                                (never on the user's own messages, and not
-                                on error / empty replies). It is UI only —
-                                not part of the message text. */}
-                            {m.content && !m.content.startsWith("Error:") && m.content !== "No response." && (
-                              <AiPredictionWarning />
-                            )}
-                          </Message>
-                        );
-                      })
-                    )}
-                    {loading && messages[messages.length - 1]?.role === "assistant" && !messages[messages.length - 1]?.content && (
-                      <Message from="assistant">
-                        <MessageContent>
-                          <p className="animate-pulse text-sm text-muted-foreground">Thinking...</p>
-                        </MessageContent>
-                      </Message>
-                    )}
-                  </ConversationContent>
-                  <ConversationScrollButton />
-                </Conversation>
-
-                <div className="shrink-0 p-3">
-                  <div className="relative w-full rounded-xl border border-input bg-background shadow-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-                    {attachment && (
-                      <div className="flex items-start gap-2 border-b border-border px-3 py-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium text-foreground">{attachment.title}</div>
-                          <div className="truncate text-[14.3px] text-muted-foreground">
-                            {[attachment.publisher, attachment.publishedAt ? new Date(attachment.publishedAt).toLocaleDateString() : null].filter(Boolean).join(" · ")}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label="Remove attached news"
-                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                          onClick={() => onClearAttachment?.()}
-                        >
-                          <HugeIcon icon={Cancel01Icon} size={14} />
-                        </button>
-                      </div>
-                    )}
-                    <Textarea
-                      name="message"
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          handleSubmit();
-                        }
-                      }}
-                      placeholder={agent.placeholder}
-                      className="max-h-40 min-h-[57.2px] resize-none border-0 bg-transparent px-4 py-3 text-sm shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
-                    />
-                    <div className="flex items-center gap-1 px-2 pb-2">
-                        <Select value={effort} onValueChange={setEffort}>
-                          <SelectTrigger className="h-8 w-auto gap-1 border-0 bg-transparent px-2 text-xs shadow-none focus-visible:ring-0" aria-label="Thinking effort">
-                            <HugeIcon icon={AiBrain01Icon} size={14} className="shrink-0 text-muted-foreground" />
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {efforts.map((e) => (
-                              <SelectItem key={e.id} value={e.id}>
-                                {e.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      <div className="ml-auto">
-                        {loading ? (
-                          <Button
-                            type="button"
-                            size="icon"
-                            aria-label="Stop"
-                            onClick={stop}
-                            className="h-8 w-8 rounded-full"
-                          >
-                            <HugeIcon icon={StopIcon} size={16} className="[&_path]:fill-current [&_path]:stroke-none" />
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="icon"
-                            aria-label="Send"
-                            onClick={handleSubmit}
-                            disabled={!input.trim()}
-                            className="h-8 w-8 rounded-full"
-                          >
-                            <HugeIcon icon={ArrowUp02Icon} size={16} />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
+            {panel}
           </aside>
         </div>
       )}

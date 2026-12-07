@@ -1,13 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2Icon } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { solscanTxUrl } from "@pm-amm/sdk";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemSeparator,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -49,7 +66,6 @@ import {
   useBetifyPaper,
   type PaperPredictionTrade,
 } from "@/lib/betify-paper";
-import { cn } from "@/lib/utils";
 
 type Phase = "idle" | "thinking" | "matched" | "no-match" | "done";
 
@@ -373,18 +389,25 @@ export function BeliefAgent({
     : 0;
 
   return (
-    <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
-      <div className="mx-auto w-full max-w-2xl">
-        <Card className="mb-3 py-0">
-          <CardContent className="px-4 py-4">
-            <div className="mb-1 flex items-center gap-2">
-              <HugeIcon icon={ArtificialIntelligence01Icon} size={20} className="text-primary" />
-              <h2 className="text-base font-bold">Bet on what you believe</h2>
-            </div>
-            <p className="mb-3 text-sm text-muted-foreground">
+    <div className="h-full overflow-y-auto bg-background">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-3 py-4 sm:px-4">
+        {/* Belief input */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <HugeIcon
+                icon={ArtificialIntelligence01Icon}
+                size={18}
+                className="text-primary"
+              />
+              Bet on what you believe
+            </CardTitle>
+            <CardDescription>
               Type a belief in plain words. The agent finds the market, picks
               YES or NO, and places the trade.
-            </p>
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
             <div className="flex gap-2">
               <Input
                 value={belief}
@@ -394,163 +417,190 @@ export function BeliefAgent({
                 }}
                 placeholder="What do you believe?"
                 aria-label="What do you believe?"
-                className="h-11 rounded-full"
               />
               <Button
                 type="button"
-                className="h-11 shrink-0 rounded-full px-5"
+                className="shrink-0"
                 disabled={!belief.trim() || phase === "thinking"}
                 onClick={() => void runBelief()}
               >
-                {phase === "thinking" ? (
-                  <Loader2Icon className="size-4 animate-spin" />
-                ) : null}
+                {phase === "thinking" ? <Spinner /> : null}
                 Ask
               </Button>
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+
+            <div className="flex flex-wrap gap-1.5">
               {SUGGESTIONS.map((s) => (
                 <Button
                   key={s}
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-7 rounded-full text-xs"
-                  onClick={() => {
-                    setBelief(s);
-                  }}
+                  className="rounded-full text-xs"
+                  onClick={() => setBelief(s)}
                 >
                   {s}
                 </Button>
               ))}
             </div>
+
             {!connected ? (
-              <p className="mt-2 text-xs text-muted-foreground">
-                Paper mUSDC balance: {paper.paperUsdc.toFixed(2)} ·{" "}
-                {canTradeOnChain
-                  ? `Test wallet ready (${burnerSol.toFixed(3)} SOL) — trades go on-chain`
-                  : "On-chain needs SOL — the faucet hit its daily cap. Paper is the fallback for now."}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="tabular-nums">
+                  {paper.paperUsdc.toFixed(2)} mUSDC
+                </Badge>
+                <Badge variant="outline">
+                  {canTradeOnChain
+                    ? `On-chain ready · ${burnerSol.toFixed(3)} SOL`
+                    : "Paper only — faucet capped"}
+                </Badge>
+              </div>
             ) : null}
           </CardContent>
         </Card>
 
+        {/* Thinking */}
         {phase === "thinking" ? (
           <Card className="py-0">
-            <CardContent className="flex items-center gap-2 px-4 py-3.5 text-sm text-muted-foreground">
-              <Loader2Icon className="size-4 animate-spin" />
+            <CardContent className="text-muted-foreground flex items-center gap-2 py-3 text-sm">
+              <Spinner />
               {thinkingLine}
             </CardContent>
           </Card>
         ) : null}
 
+        {/* Agent read */}
         {parse && phase !== "idle" && phase !== "thinking" ? (
-          <Card className="mb-3 py-0">
-            <CardContent className="px-4 py-3.5">
-              <div className="mb-2 flex items-center gap-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Agent read</CardTitle>
+              <CardDescription className="flex flex-wrap items-center gap-1.5">
                 <Badge variant="secondary">
-                  Agent thinks · {parse.via === "llm" ? "AI" : "keyword match"}
+                  {parse.via === "llm" ? "AI" : "Keyword"}
                 </Badge>
                 <Badge variant="outline">
                   {Math.round(parse.confidence * 100)}% confident
                 </Badge>
-              </div>
-              <p className="mb-1 text-sm">
-                <span className="text-muted-foreground">Belief: </span>“{belief.trim()}”
-              </p>
-              <p className="mb-1 text-sm">
-                <span className="text-muted-foreground">Read: </span>
-                {parse.side === "yes" ? "the event happens" : "the event does NOT happen"}
-                {parse.marketName ? (
-                  <>
-                    {" "}— matches <span className="font-semibold">{parse.marketName}</span>
-                  </>
-                ) : null}
-              </p>
-              <p className="text-sm text-muted-foreground">{parse.reason}</p>
+                <Badge variant={parse.side === "yes" ? "default" : "outline"}>
+                  {parse.side === "yes" ? "YES" : "NO"}
+                </Badge>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-1 text-sm">
+              <p>&ldquo;{belief.trim()}&rdquo;</p>
+              {parse.marketName ? (
+                <p className="text-muted-foreground">
+                  Matches{" "}
+                  <span className="text-foreground font-semibold">
+                    {parse.marketName}
+                  </span>
+                </p>
+              ) : null}
+              <p className="text-muted-foreground">{parse.reason}</p>
             </CardContent>
           </Card>
         ) : null}
 
+        {/* Matched market + trade */}
         {phase === "matched" && market && parse ? (
-          <Card className="mb-3 py-0">
-            <CardContent className="px-4 py-3.5">
-              <div className="mb-2 flex items-start justify-between gap-2">
-                <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
-                  {market.name}
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-                  <HugeIcon icon={Clock01Icon} size={13} />
-                  {liveTimeLeft(market, nowMs)}
-                </span>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base leading-snug">
+                {market.name}
+              </CardTitle>
+              <CardDescription className="flex items-center gap-1">
+                <HugeIcon icon={Clock01Icon} size={13} />
+                {liveTimeLeft(market, nowMs)}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-2">
+                <Card className="gap-0 py-0 shadow-none">
+                  <CardContent className="flex flex-col items-center gap-1 p-3">
+                    <Badge variant={parse.side === "yes" ? "default" : "outline"}>
+                      YES
+                    </Badge>
+                    <span className="text-lg font-bold tabular-nums">
+                      {Math.round(market.state.price * 100)}%
+                    </span>
+                  </CardContent>
+                </Card>
+                <Card className="gap-0 py-0 shadow-none">
+                  <CardContent className="flex flex-col items-center gap-1 p-3">
+                    <Badge variant={parse.side === "no" ? "default" : "outline"}>
+                      NO
+                    </Badge>
+                    <span className="text-lg font-bold tabular-nums">
+                      {100 - Math.round(market.state.price * 100)}%
+                    </span>
+                  </CardContent>
+                </Card>
               </div>
-              <div className="mb-3 flex gap-2">
-                <span
-                  className={cn(
-                    "flex-1 rounded-md px-2.5 py-1.5 text-center",
-                    parse.side === "yes" ? "bg-emerald-500/15" : "bg-emerald-500/10",
-                  )}
+
+              <div className="flex flex-col gap-1.5">
+                <Label
+                  htmlFor="belief-amount"
+                  className="text-muted-foreground text-xs"
                 >
-                  <span className="block text-[14.3px] font-medium text-emerald-600">YES</span>
-                  <span className="block text-base font-bold tabular-nums text-emerald-600">
-                    {Math.round(market.state.price * 100)}%
-                  </span>
-                </span>
-                <span
-                  className={cn(
-                    "flex-1 rounded-md px-2.5 py-1.5 text-center",
-                    parse.side === "no" ? "bg-red-500/15" : "bg-red-500/10",
-                  )}
-                >
-                  <span className="block text-[14.3px] font-medium text-red-500">NO</span>
-                  <span className="block text-base font-bold tabular-nums text-red-500">
-                    {100 - Math.round(market.state.price * 100)}%
-                  </span>
-                </span>
-              </div>
-              <div className="mb-3">
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   Amount (paper mUSDC)
-                </label>
+                </Label>
                 <Input
+                  id="belief-amount"
                   inputMode="decimal"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                  onChange={(e) =>
+                    setAmount(e.target.value.replace(/[^0-9.]/g, ""))
+                  }
                   placeholder="5"
                 />
               </div>
+
               {quote && amountRaw > 0 ? (
-                <div className="mb-3 rounded-md bg-muted px-3 py-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">You buy</span>
-                    <span className="font-semibold tabular-nums">
-                      ~{formatUsdcRaw(quote.out)} {parse.side === "yes" ? "YES" : "NO"} @ {sidePct}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Fee (2%)</span>
-                    <span className="tabular-nums">{formatUsdcRaw(quote.fee)} mUSDC</span>
-                  </div>
-                </div>
+                <Card className="gap-0 py-0 shadow-none">
+                  <CardContent className="flex flex-col gap-2 p-3 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">You buy</span>
+                      <span className="font-semibold tabular-nums">
+                        ~{formatUsdcRaw(quote.out)}{" "}
+                        {parse.side === "yes" ? "YES" : "NO"} @ {sidePct}%
+                      </span>
+                    </div>
+                    <Separator />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Fee (2%)</span>
+                      <span className="tabular-nums">
+                        {formatUsdcRaw(quote.fee)} mUSDC
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
               ) : null}
-              {error ? <p className="mb-2 text-sm text-destructive">{error}</p> : null}
+
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Trade failed</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+
               <div className="flex flex-col gap-2">
                 <Button
                   type="button"
-                  className="h-11"
+                  size="lg"
                   disabled={!quote || busy || amountRaw <= 0 || !canTradeOnChain}
                   onClick={() => void placeOnChain()}
                 >
-                  {busy ? <Loader2Icon className="size-4 animate-spin" /> : null}
+                  {busy ? <Spinner /> : null}
                   {canTradeOnChain
                     ? `Place trade on-chain — ${parse.side === "yes" ? "YES" : "NO"} ${amount || "…"} mUSDC`
                     : "Place trade on-chain — no SOL for fees"}
                 </Button>
+
                 {!connected && canTradeOnChain ? (
                   <Button
                     type="button"
                     variant="outline"
-                    className="h-11"
+                    size="lg"
                     disabled={!quote || busy || amountRaw <= 0}
                     onClick={() => placePaper()}
                   >
@@ -558,25 +608,30 @@ export function BeliefAgent({
                   </Button>
                 ) : !connected ? (
                   <>
-                    <p className="text-center text-xs text-muted-foreground">
-                      Your test wallet has {burnerSol.toFixed(3)} SOL — the faucet hit its daily
-                      cap, so no on-chain transaction can be sent right now.
-                    </p>
+                    <Alert>
+                      <AlertTitle>No SOL for fees</AlertTitle>
+                      <AlertDescription>
+                        Your test wallet has {burnerSol.toFixed(3)} SOL and the
+                        faucet hit its daily cap, so no on-chain transaction
+                        can be sent right now.
+                      </AlertDescription>
+                    </Alert>
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-11"
+                      size="lg"
                       disabled={!quote || busy || amountRaw <= 0}
                       onClick={() => placePaper()}
                     >
-                      Place paper trade instead — {parse.side === "yes" ? "YES" : "NO"} {amount || "…"} mUSDC
+                      Place paper trade instead —{" "}
+                      {parse.side === "yes" ? "YES" : "NO"} {amount || "…"} mUSDC
                     </Button>
                   </>
                 ) : null}
+
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-11"
                   onClick={() => openCreate()}
                 >
                   <HugeIcon icon={PlusSignIcon} size={14} />
@@ -587,18 +642,22 @@ export function BeliefAgent({
           </Card>
         ) : null}
 
+        {/* No match */}
         {phase === "no-match" && parse ? (
-          <Card className="mb-3 py-0">
-            <CardContent className="px-4 py-3.5">
-              <p className="mb-2 text-sm font-semibold">No live market matches that belief yet.</p>
-              <p className="mb-3 text-sm text-muted-foreground">
-                Create it as a new market on devnet — anyone can trade it once
-                it&apos;s live. Creating needs SOL for fees
-                {canTradeOnChain ? " (your test wallet has some)." : " (your test wallet has none right now)."}
-              </p>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">No matching market</CardTitle>
+              <CardDescription>
+                Nothing live matches that belief yet. Creating needs SOL for
+                fees
+                {canTradeOnChain
+                  ? " — your test wallet has some."
+                  : " — your test wallet has none right now."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
               <Button
                 type="button"
-                className="h-10"
                 disabled={!canTradeOnChain}
                 onClick={() => openCreate()}
               >
@@ -609,73 +668,92 @@ export function BeliefAgent({
           </Card>
         ) : null}
 
+        {/* Done */}
         {phase === "done" && (placed || onChainSig) ? (
-          <Card className="mb-3 py-0">
-            <CardContent className="px-4 py-3.5">
-              <p className="mb-1 text-sm font-semibold">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Badge variant="default">Placed</Badge>
+                {placed ? "Paper trade" : "On-chain trade"}
+              </CardTitle>
+              <CardDescription>
                 {placed
-                  ? `Paper trade placed — ${formatUsdcRaw(placed.tokens * 1_000_000)} ${placed.side === "yes" ? "YES" : "NO"} on “${placed.name}”.`
-                  : "On-chain trade placed."}
-              </p>
-              {onChainSig ? (
-                <p className="mb-1 text-sm text-muted-foreground">
-                  <a
-                    href={solscanTxUrl(onChainSig, "devnet")}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline"
-                  >
-                    View on Solscan
-                  </a>
-                </p>
-              ) : null}
-              <p className="mb-2 text-sm text-muted-foreground">
+                  ? `${formatUsdcRaw(placed.tokens * 1_000_000)} ${placed.side === "yes" ? "YES" : "NO"} on “${placed.name}”.`
+                  : "Your trade was sent to devnet."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <p className="text-muted-foreground text-sm">
                 {placed && !connected
                   ? `Paper balance now ${paper.paperUsdc.toFixed(2)} mUSDC.`
                   : "Check the Predictions view for your position."}
               </p>
-              {onNavigate ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onNavigate("positions")}
-                >
-                  <HugeIcon icon={Wallet01Icon} size={14} />
-                  View in Positions
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {onChainSig ? (
+                  <Button type="button" variant="outline" size="sm" asChild>
+                    <a
+                      href={solscanTxUrl(onChainSig, "devnet")}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View on Solscan
+                    </a>
+                  </Button>
+                ) : null}
+                {onNavigate ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onNavigate("positions")}
+                  >
+                    <HugeIcon icon={Wallet01Icon} size={14} />
+                    View in Positions
+                  </Button>
+                ) : null}
+              </div>
             </CardContent>
           </Card>
         ) : null}
 
+        {/* Recent paper trades */}
         {!connected && recentBeliefTrades.length > 0 ? (
-          <>
-            <Separator className="my-4" />
-            <h2 className="mb-2 px-1 text-base font-bold">Recent belief trades</h2>
-            <div className="flex flex-col gap-2">
-              {recentBeliefTrades.map((t) => (
-                <Card key={t.id} className="py-0">
-                  <CardContent className="flex items-center gap-3 px-4 py-3">
-                    <Badge variant={t.side === "yes" ? "default" : "secondary"} className="shrink-0">
-                      {t.side === "yes" ? "YES" : "NO"}
-                    </Badge>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
-                    <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-                      {formatUsdcRaw(t.tokens * 1_000_000)} tokens · {t.amountUsdc} mUSDC
-                    </span>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Recent belief trades</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ItemGroup>
+                {recentBeliefTrades.map((t, i) => (
+                  <Fragment key={t.id}>
+                    {i > 0 ? <ItemSeparator /> : null}
+                    <Item size="sm" className="px-0">
+                      <ItemMedia>
+                        <Badge
+                          variant={t.side === "yes" ? "default" : "secondary"}
+                        >
+                          {t.side === "yes" ? "YES" : "NO"}
+                        </Badge>
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle className="truncate">{t.name}</ItemTitle>
+                        <ItemDescription className="tabular-nums">
+                          {formatUsdcRaw(t.tokens * 1_000_000)} ·{" "}
+                          {t.amountUsdc} mUSDC
+                        </ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  </Fragment>
+                ))}
+              </ItemGroup>
+            </CardContent>
+          </Card>
         ) : null}
       </div>
 
-      {/* Create market dialog (no-match path, and the matched phase's
-          "Create a new market" button) */}
+      {/* Create market dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Create this market</DialogTitle>
             <DialogDescription>
@@ -683,18 +761,20 @@ export function BeliefAgent({
               resolve it yourself when it ends.
             </DialogDescription>
           </DialogHeader>
+
           <div className="flex flex-col gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Question</label>
-              <Input value={createQuestion} readOnly />
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="create-question">Question</Label>
+              <Input id="create-question" value={createQuestion} readOnly />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Duration</label>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="create-duration">Duration</Label>
               <Select
                 value={String(durationSecs)}
                 onValueChange={(v) => setDurationSecs(Math.max(3600, Number(v)))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="create-duration" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -712,69 +792,102 @@ export function BeliefAgent({
                 </SelectContent>
               </Select>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Starts at 50% YES · 50 mUSDC liquidity, funded from your test wallet.
+
+            <p className="text-muted-foreground text-xs">
+              Starts at 50% YES · 50 mUSDC liquidity, funded from your test
+              wallet.
             </p>
+
             <MarketImageField
               value={createImageUrl}
               onChange={setCreateImageUrl}
               disabled={createSig !== null}
             />
-            {createError ? <p className="text-sm text-destructive">{createError}</p> : null}
+
+            {createError ? (
+              <Alert variant="destructive">
+                <AlertTitle>Couldn&apos;t create the market</AlertTitle>
+                <AlertDescription>{createError}</AlertDescription>
+              </Alert>
+            ) : null}
+
             {gateChecking ? (
-              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <Loader2Icon className="size-4 animate-spin" />
-                Gatekeeper is reviewing your market…
-              </p>
+              <Alert>
+                <AlertTitle className="flex items-center gap-2">
+                  <Spinner />
+                  Reviewing
+                </AlertTitle>
+                <AlertDescription>
+                  The gatekeeper is checking your market.
+                </AlertDescription>
+              </Alert>
             ) : null}
+
             {gateRejection ? (
-              <p className="text-sm text-destructive">
-                Gatekeeper rejected this market: {gateRejection}
-              </p>
+              <Alert variant="destructive">
+                <AlertTitle>Rejected by the gatekeeper</AlertTitle>
+                <AlertDescription>{gateRejection}</AlertDescription>
+              </Alert>
             ) : null}
-            {createSig ? (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Market created{createMarketId !== null ? ` (#${createMarketId})` : ""} —{" "}
-                  <a
-                    href={solscanTxUrl(createSig, "devnet")}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline"
-                  >
-                    view on Solscan
-                  </a>
-                </p>
-                {onNavigate ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setCreateOpen(false);
-                      onNavigate("predictions");
-                    }}
-                  >
-                    View in Predictions
-                  </Button>
-                ) : null}
-              </>
-            ) : null}
+
             {burnerReady && burner.balances && burner.balances.sol < 0.05 ? (
-              <p className="text-sm text-amber-600">
-                Creating a market costs ~0.04 SOL in fees — your test wallet has{" "}
-                {burner.balances.sol.toFixed(3)} SOL and the faucet is capped.
-              </p>
+              <Alert>
+                <AlertTitle>Not enough SOL</AlertTitle>
+                <AlertDescription>
+                  Creating a market costs ~0.04 SOL in fees — your test wallet
+                  has {burner.balances.sol.toFixed(3)} SOL and the faucet is
+                  capped.
+                </AlertDescription>
+              </Alert>
             ) : null}
+
+            {createSig ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-muted-foreground text-sm">
+                  Market created
+                  {createMarketId !== null ? ` (#${createMarketId})` : ""}.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" asChild>
+                    <a
+                      href={solscanTxUrl(createSig, "devnet")}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View on Solscan
+                    </a>
+                  </Button>
+                  {onNavigate ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setCreateOpen(false);
+                        onNavigate("predictions");
+                      }}
+                    >
+                      View in Predictions
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
             <Button
               type="button"
-              className="h-11"
-              disabled={!burnerReady || createBusy || !canCreateMarket || createSig !== null}
+              size="lg"
+              disabled={
+                !burnerReady ||
+                createBusy ||
+                !canCreateMarket ||
+                createSig !== null
+              }
               onClick={() => void createMarket()}
             >
-              {createBusy || gateChecking ? <Loader2Icon className="size-4 animate-spin" /> : null}
+              {createBusy || gateChecking ? <Spinner /> : null}
               {gateChecking
-                ? "Gatekeeper is reviewing…"
+                ? "Reviewing…"
                 : createSig
                   ? "Market created"
                   : !burnerReady

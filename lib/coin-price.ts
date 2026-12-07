@@ -55,6 +55,11 @@ export function coinById(id: string): { id: string; symbol: string } | null {
   return found ? { id: found.id, symbol: found.symbol } : null;
 }
 
+/** Every coin the price tool knows, so callers do not duplicate the list. */
+export function priceCoins(): { id: string; symbol: string }[] {
+  return COINS.map(({ id, symbol }) => ({ id, symbol }));
+}
+
 /** A price point is only trusted if it is close to the requested time. */
 const MAX_POINT_AGE_MS = 2 * 60 * 60 * 1000;
 

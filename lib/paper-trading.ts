@@ -410,7 +410,7 @@ async function postTradeToDb(
     body: JSON.stringify({ symbol, side, qty, priceInr, currency }),
   });
   const data = (await res.json().catch(() => null)) as DbTradeResponse | null;
-  if (res.status === 503) throw new Error("Paper trading database unavailable. Try again shortly.");
+  if (res.status === 503) throw new Error("Paper Account database unavailable. Try again shortly.");
   if (!res.ok) {
     throw new Error(
       typeof data?.error === "string" && data.error ? data.error : `Trade failed (${res.status})`,

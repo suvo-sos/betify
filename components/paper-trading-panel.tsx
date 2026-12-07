@@ -145,15 +145,15 @@ export function PaperTradingPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Paper trading">
-      <button type="button" aria-label="Close paper trading" className="absolute inset-0 cursor-default bg-black/40" onClick={onClose} />
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Paper Account">
+      <button type="button" aria-label="Close Paper Account" className="absolute inset-0 cursor-default bg-black/40" onClick={onClose} />
       <div className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col border-l border-border bg-background shadow-xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
-            <h2 className="text-base font-semibold leading-tight">Paper Trading</h2>
+            <h2 className="text-base font-semibold leading-tight">Paper Account</h2>
             <p className="text-[14.3px] text-muted-foreground">Virtual money · live prices</p>
           </div>
-          <Button type="button" variant="ghost" size="icon" aria-label="Close paper trading" onClick={onClose}>
+          <Button type="button" variant="ghost" size="icon" aria-label="Close Paper Account" onClick={onClose}>
             <HugeIcon icon={Cancel01Icon} size={18} />
           </Button>
         </div>

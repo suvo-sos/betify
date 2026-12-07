@@ -13,7 +13,9 @@
  * auto-approved because the check broke.
  */
 
-const KILO_URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions";
+// Same-origin proxy (app/api/kilo/route.ts): the gateway sends no
+// CORS headers, so a browser-side fetch to it is blocked outright.
+const KILO_URL = "/api/kilo";
 const KILO_MODEL = "kilo-auto/free";
 
 export interface GatekeeperVerdict {

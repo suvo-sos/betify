@@ -74,7 +74,7 @@ export async function getSavedStocks(db: D1Database | null): Promise<string> {
 }
 
 export async function getPaperAccount(db: D1Database | null): Promise<string> {
-  if (!db) return "Paper trading: unavailable (no database).";
+  if (!db) return "Paper Account: unavailable (no database).";
   try {
     const account = await db
       .prepare("SELECT cash_inr, total_deposited_inr FROM paper_account WHERE id = 1")
@@ -94,7 +94,7 @@ export async function getPaperAccount(db: D1Database | null): Promise<string> {
     const holdingRows = holdings.results ?? [];
     const tradeRows = trades.results ?? [];
     const lines = [
-      `Paper trading account: cash ${inr(cash)}, total deposited ${inr(deposited)}.`,
+      `Paper Account: cash ${inr(cash)}, total deposited ${inr(deposited)}.`,
     ];
     if (holdingRows.length === 0) {
       lines.push("Holdings: none — all cash.");
@@ -116,7 +116,7 @@ export async function getPaperAccount(db: D1Database | null): Promise<string> {
     }
     return lines.join("\n");
   } catch {
-    return "Paper trading: unavailable (database error).";
+    return "Paper Account: unavailable (database error).";
   }
 }
 
@@ -135,7 +135,7 @@ export async function getKnowledgeSnapshot(db: D1Database | null): Promise<strin
     chart,
     saved,
     paper,
-    "Use this when they ask about their canvas, chart, saved stocks or paper trading. For live prices, use web_search.",
+    "Use this when they ask about their canvas, chart, saved stocks or their Paper Account. For live prices, use web_search.",
   ].join("\n");
 }
 

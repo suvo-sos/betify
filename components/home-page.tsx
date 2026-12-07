@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletPicker } from "@/components/wallet-picker";
-import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, HealthIcon, LaptopIcon, LayoutAlignRightIcon, Logout01Icon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, AntennaIcon, ArtificialIntelligence01Icon, BankIcon, BatteryCharging01Icon, Bitcoin01Icon, Car01Icon, ChipIcon, CloudIcon, CpuIcon, DiamondIcon, EnergyIcon, GlobalIcon, HealthIcon, LaptopIcon, Logout01Icon, Moon02Icon, News01Icon, RefreshIcon, Settings01Icon, ShoppingBag01Icon, Sun01Icon, Target01Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { ChevronDownIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AiSidebar } from "@/components/ai-sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
 import { CommandBar, type CommandAction } from "@/components/command-bar";
 
 import { SettingsPanel } from "@/components/settings-panel";
@@ -14,10 +15,7 @@ import { useBetifyPaper } from "@/lib/betify-paper";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { StockSearch } from "@/components/stock-search";
 import { PredictionMarkets } from "@/components/prediction-markets";
 import { BeliefAgent } from "@/components/belief-agent";
@@ -27,14 +25,10 @@ import { INDUSTRIES } from "@/app/api/news/wire/route";
 import { PriceAlertsEngine } from "@/components/price-alerts-engine";
 import { HugeIcon } from "@/components/huge-icon";
 import { stockBySymbol, type Stock } from "@/lib/stocks";
-import { cn } from "@/lib/utils";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useRouter } from "next/navigation";
-import { Space_Grotesk } from "next/font/google";
 
-const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["700"] });
-
-type View = "predictions" | "belief" | "positions" | "news";
+type View = "predictions" | "belief" | "positions" | "news" | "ai" | "settings";
 
 const APP_STATE_KEY = "stock-app-state";
 
@@ -95,12 +89,8 @@ export default function Home() {
   const [focusPda, setFocusPda] = useState<string | null>(null);
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  // AI chat is one instance, opened from the header icon or the sidebar row.
-  const [aiOpen, setAiOpen] = useState(false);
   const { paperUsdc } = useBetifyPaper();
   const paperTotalUsd = paperUsdc;
   const fmtUsdShort = (n: number) =>
@@ -149,7 +139,12 @@ export default function Home() {
           // sync would yank it back to a stale D1 value.
           if (
             (first || !viewTouchedRef.current) &&
-            (parsed.view === "predictions" || parsed.view === "belief" || parsed.view === "positions" || parsed.view === "news")
+            (parsed.view === "predictions" ||
+              parsed.view === "belief" ||
+              parsed.view === "positions" ||
+              parsed.view === "news" ||
+              parsed.view === "ai" ||
+              parsed.view === "settings")
           ) setView(parsed.view);
           if (parsed.aiAttachment === null || typeof parsed.aiAttachment === "object") setAiAttachment(parsed.aiAttachment ?? null);
         }
@@ -240,6 +235,8 @@ export default function Home() {
     { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
     { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
+    { id: "ai", label: "Betify Predict God", icon: <HugeIcon icon={AiChat02Icon} size={21} /> },
+    { id: "settings", label: "Settings", icon: <HugeIcon icon={Settings01Icon} size={21} /> },
   ];
 
   // Industry → HugeIcon, shown in the News industry dropdown.
@@ -314,359 +311,226 @@ export default function Home() {
   if (!enteredChecked) return null;
 
   return (
-    <main className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex h-[53px] shrink-0 items-center gap-1.5 border-b border-foreground/20 px-2 sm:gap-2 sm:px-3">
-        <div className="hidden shrink-0 items-center gap-0.5 lg:flex">
-          <button
-            type="button"
-            aria-label="Open menu"
-            title="Menu"
-            onClick={() => setMenuOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={LayoutAlignRightIcon} size={18} />
-          </button>
-          <span aria-hidden="true" className="shrink-0 text-base font-light text-muted-foreground/70">/</span>
-          <span className="shrink-0 text-base font-semibold">
-            {currentView.label}
-          </span>
-        </div>
-        <div className="ml-auto hidden shrink-0 items-center gap-1.5 sm:gap-2 lg:flex">
-          {view === "news" && newsControl}
-          <button
-            type="button"
-            aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-secondary"
-          >
-            {mounted ? (
-              <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={18} />
-            ) : (
-              <span className="h-4 w-4" />
-            )}
-          </button>
-          {!connected ? (
-            <button
-              type="button"
-              aria-label="Open paper trading"
-              title="Paper trading"
-              onClick={() => setView("positions")}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-900 bg-zinc-900 px-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 dark:border-zinc-300 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-            >
-              {fmtUsdShort(paperTotalUsd)}
-            </button>
-          ) : null}
-        </div>
-        <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
-            {currentView.icon}
+    <SidebarProvider>
+      <AppSidebar
+        view={view}
+        onViewChange={setView}
+        connected={connected}
+        publicKey={publicKey}
+        walletIcon={wallet?.adapter.icon}
+        walletName={wallet?.adapter.name}
+        paperTotalUsd={paperTotalUsd}
+        onConnect={() => setPickerOpen(true)}
+        onDisconnect={() => setDisconnectOpen(true)}
+      />
+      <SidebarInset className="flex h-svh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+        <header className="flex h-[53px] shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 text-sidebar-foreground sm:px-3">
+          <SidebarTrigger className="-ml-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-sidebar-border" />
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+            <span className="lg:hidden">{currentView.icon}</span>
             <span className="truncate">{currentView.label}</span>
           </span>
-          <div className="min-w-0 flex-1" />
-          {view === "news" && newsControl}
-          <button
-            type="button"
-            aria-label="Open menu"
-            onClick={() => setMenuOpen(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-sm transition-colors hover:bg-secondary"
-          >
-            <HugeIcon icon={LayoutAlignRightIcon} size={18} />
-          </button>
-        </div>
-      </header>
-      <PriceAlertsEngine />
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {view === "predictions" ? (
-          <PredictionMarkets focusPda={focusPda} onFocusConsumed={consumeFocus} />
-        ) : view === "belief" ? (
-          <BeliefAgent onNavigate={(v) => setView(v)} />
-        ) : view === "positions" ? (
-          <PositionsView onNavigate={(v) => setView(v)} />
-        ) : view === "news" ? (
-          <div className="h-full overflow-y-auto bg-background px-2 py-3 sm:px-4">
-            <div className="mx-auto w-full max-w-5xl">
-              <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="h-7 rounded-md border border-border bg-card px-2 text-xs shadow-sm"
-                      aria-label="News time range"
-                    >
-                      {TIME_RANGES.find(([id]) => id === newsTimeRange)?.[1] ?? "Latest"}
-                      <ChevronDownIcon className="size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-44">
-                    <DropdownMenuGroup>
-                      {TIME_RANGES.map(([id, label]) => (
-                        <DropdownMenuItem key={id} onClick={() => setNewsTimeRange(id)}>
-                          {label}
-                          {newsTimeRange === id ? <span className="ml-auto text-xs text-muted-foreground">✓</span> : null}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="h-7 rounded-md border border-border bg-card px-2 text-xs shadow-sm"
-                      aria-label="News industry"
-                    >
-                      {newsIndustry && INDUSTRY_ICONS[newsIndustry] ? (
-                        <HugeIcon icon={INDUSTRY_ICONS[newsIndustry]} size={14} />
-                      ) : null}
-                      {newsIndustry
-                        ? INDUSTRIES.find(([id]) => id === newsIndustry)?.[1] ?? newsIndustry
-                        : "Industry"}
-                      <ChevronDownIcon className="size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-44">
-                    <DropdownMenuGroup>
-                      {INDUSTRIES.map(([id, label]) => {
-                        const Icon = INDUSTRY_ICONS[id];
-                        return (
-                          <DropdownMenuItem
-                            key={id}
-                            onClick={() => {
-                              setNewsIndustry(id);
-                              setNewsSymbol(null);
-                            }}
-                          >
-                            {Icon ? <HugeIcon icon={Icon} size={14} className="text-muted-foreground" /> : null}
-                            {label}
-                            {newsIndustry === id ? <span className="ml-auto text-xs text-muted-foreground">✓</span> : null}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <StockSearch
-                  onAdd={(stock) => {
-                    setNewsSymbol(stock);
-                    setNewsIndustry(null);
-                  }}
-                />
-                {newsSymbol ? (
-                  <span className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium shadow-sm">
-                    {newsSymbol.symbol}
-                    <button
-                      type="button"
-                      aria-label="Clear stock filter"
-                      onClick={() => setNewsSymbol(null)}
-                      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ) : null}
-                {(newsSymbol || newsIndustry) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewsSymbol(null);
-                      setNewsIndustry(null);
-                    }}
-                    className="inline-flex h-7 items-center rounded-md border border-border bg-card px-2 text-xs text-muted-foreground shadow-sm hover:text-foreground"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <NewsWirePanel
-                region={newsRegion}
-                refreshSignal={newsRefresh}
-                timeRange={newsTimeRange}
-                symbol={newsSymbol ? newsSymbol.symbol : null}
-                symbolName={newsSymbol ? newsSymbol.name : ""}
-                industry={newsIndustry}
-              />
-            </div>
-          </div>
-        ) : (
-          <PredictionMarkets />
-        )}
-      </div>
-      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} onAction={handleCommandAction} />
-
-      <AiSidebar open={aiOpen} onOpenChange={setAiOpen} hideTrigger attachment={aiAttachment} onClearAttachment={() => setAiAttachment(null)} />
-      <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <SheetContent side="left" showCloseButton={false} className="w-64 max-w-[80vw] gap-0 p-0 sm:max-w-[80vw]">
-          <SheetHeader className="flex h-[53px] shrink-0 items-center border-b px-4 py-0">
-            <SheetTitle className={cn(spaceGrotesk.className, "flex w-full translate-y-1.5 items-center gap-2 text-[1.3rem] font-bold tracking-tight")}>
-              <img src="/betify-mark-blue.svg" alt="" className="h-6 w-6" />
-              Betify
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+            {view === "news" && newsControl}
+            <button
+              type="button"
+              aria-label={mounted && resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            >
+              {mounted ? (
+                <HugeIcon icon={resolvedTheme === "dark" ? Sun01Icon : Moon02Icon} size={18} />
+              ) : (
+                <span className="h-4 w-4" />
+              )}
+            </button>
+            {!connected ? (
               <button
                 type="button"
-                aria-label="Close menu"
-                onClick={() => setMenuOpen(false)}
-                className="-mr-2 ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                aria-label="Open Paper Account"
+                title="Paper Account"
+                onClick={() => setView("positions")}
+                className="hidden h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-900 bg-zinc-900 px-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-zinc-800 sm:inline-flex dark:border-zinc-300 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
               >
-                <HugeIcon icon={LayoutAlignRightIcon} size={18} />
+                {fmtUsdShort(paperTotalUsd)}
               </button>
-            </SheetTitle>
-          </SheetHeader>
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="p-2">
-              {/* Views as a list with labels — full-width rows, even and easy to tap. */}
-              <div className="grid gap-0.5">
-                {VIEWS.map((v) => (
-                  <Button
-                    key={v.id}
-                    type="button"
-                    variant={view === v.id ? "secondary" : "ghost"}
-                    className="h-[3.25rem] justify-start gap-3 rounded-xl px-3 text-[1.1375rem]"
-                    onClick={() => {
-                      setView(v.id);
-                      setMenuOpen(false);
+            ) : null}
+          </div>
+        </header>
+        <PriceAlertsEngine />
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          {/* The chat stays mounted while you're on another view so an
+              in-flight conversation is never thrown away. */}
+          <div className={view === "ai" ? "h-full" : "hidden"}>
+            <AiSidebar
+              inline
+              attachment={aiAttachment}
+              onClearAttachment={() => setAiAttachment(null)}
+            />
+          </div>
+          {view === "predictions" ? (
+            <PredictionMarkets focusPda={focusPda} onFocusConsumed={consumeFocus} />
+          ) : view === "belief" ? (
+            <BeliefAgent onNavigate={(v) => setView(v)} />
+          ) : view === "positions" ? (
+            <PositionsView onNavigate={(v) => setView(v)} />
+          ) : view === "ai" ? null
+          : view === "settings" ? (
+            <SettingsPanel onBack={() => setView("predictions")} />
+          ) : view === "news" ? (
+            <div className="h-full overflow-y-auto bg-background px-2 py-3 sm:px-4">
+              <div className="mx-auto w-full max-w-5xl">
+                <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className="h-7 rounded-md border border-border bg-card px-2 text-xs shadow-sm"
+                        aria-label="News time range"
+                      >
+                        {TIME_RANGES.find(([id]) => id === newsTimeRange)?.[1] ?? "Latest"}
+                        <ChevronDownIcon className="size-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-44">
+                      <DropdownMenuGroup>
+                        {TIME_RANGES.map(([id, label]) => (
+                          <DropdownMenuItem key={id} onClick={() => setNewsTimeRange(id)}>
+                            {label}
+                            {newsTimeRange === id ? <span className="ml-auto text-xs text-muted-foreground">✓</span> : null}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className="h-7 rounded-md border border-border bg-card px-2 text-xs shadow-sm"
+                        aria-label="News industry"
+                      >
+                        {newsIndustry && INDUSTRY_ICONS[newsIndustry] ? (
+                          <HugeIcon icon={INDUSTRY_ICONS[newsIndustry]} size={14} />
+                        ) : null}
+                        {newsIndustry
+                          ? INDUSTRIES.find(([id]) => id === newsIndustry)?.[1] ?? newsIndustry
+                          : "Industry"}
+                        <ChevronDownIcon className="size-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-44">
+                      <DropdownMenuGroup>
+                        {INDUSTRIES.map(([id, label]) => {
+                          const Icon = INDUSTRY_ICONS[id];
+                          return (
+                            <DropdownMenuItem
+                              key={id}
+                              onClick={() => {
+                                setNewsIndustry(id);
+                                setNewsSymbol(null);
+                              }}
+                            >
+                              {Icon ? <HugeIcon icon={Icon} size={14} className="text-muted-foreground" /> : null}
+                              {label}
+                              {newsIndustry === id ? <span className="ml-auto text-xs text-muted-foreground">✓</span> : null}
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <StockSearch
+                    onAdd={(stock) => {
+                      setNewsSymbol(stock);
+                      setNewsIndustry(null);
                     }}
-                  >
-                    {v.icon}
-                    {v.label}
-                  </Button>
-                ))}
-              </div>
-              <Separator className="my-2" />
-              {/* Options, close together. */}
-              <div className="grid gap-0.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-[3.25rem] justify-start gap-3 rounded-xl px-3 text-[1.1375rem]"
-                  onClick={() => {
-                    setAiOpen(true);
-                    setMenuOpen(false);
-                  }}
-                >
-                  <HugeIcon icon={AiChat02Icon} size={27} />
-                  AI assistant
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-[3.25rem] justify-start gap-3 rounded-xl px-3 text-[1.1375rem]"
-                  onClick={() => {
-                    setSettingsOpen(true);
-                    setMenuOpen(false);
-                  }}
-                >
-                  <HugeIcon icon={Settings01Icon} size={27} />
-                  Settings
-                </Button>
-              </div>
-              {!connected ? (
-                <>
-                  <Separator className="my-2" />
-                  {/* Paper trading at the bottom. */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-[3.25rem] w-full justify-between rounded-xl px-3 text-[1.1375rem]"
-                    onClick={() => {
-                      setView("positions");
-                      setMenuOpen(false);
-                    }}
-                  >
-                    <span>Paper trading</span>
-                    <Badge variant="secondary">{fmtUsdShort(paperTotalUsd)}</Badge>
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          </ScrollArea>
-          {/* Account — pinned to the bottom of the drawer. Shows the
-              connected wallet's name + address, or Connect Wallet. */}
-          <div className="shrink-0 border-t px-3 py-3">
-            {connected && publicKey ? (
-              <div className="flex items-center gap-3">
-                {wallet?.adapter.icon ? (
-                  <img
-                    src={wallet.adapter.icon}
-                    alt={`${wallet.adapter.name} icon`}
-                    className="h-9 w-9 shrink-0 rounded-lg"
                   />
-                ) : null}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold">
-                    {wallet?.adapter.name ?? "Wallet"}
-                  </div>
-                  <div className="truncate font-mono text-xs text-muted-foreground">
-                    {publicKey.toBase58().slice(0, 4)}…
-                    {publicKey.toBase58().slice(-4)}
-                  </div>
+                  {newsSymbol ? (
+                    <span className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium shadow-sm">
+                      {newsSymbol.symbol}
+                      <button
+                        type="button"
+                        aria-label="Clear stock filter"
+                        onClick={() => setNewsSymbol(null)}
+                        className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ) : null}
+                  {(newsSymbol || newsIndustry) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewsSymbol(null);
+                        setNewsIndustry(null);
+                      }}
+                      className="inline-flex h-7 items-center rounded-md border border-border bg-card px-2 text-xs text-muted-foreground shadow-sm hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  aria-label="Disconnect wallet"
-                  onClick={() => setDisconnectOpen(true)}
-                >
-                  <HugeIcon icon={Logout01Icon} size={20} />
-                </Button>
+                <NewsWirePanel
+                  region={newsRegion}
+                  refreshSignal={newsRefresh}
+                  timeRange={newsTimeRange}
+                  symbol={newsSymbol ? newsSymbol.symbol : null}
+                  symbolName={newsSymbol ? newsSymbol.name : ""}
+                  industry={newsIndustry}
+                />
               </div>
-            ) : (
+            </div>
+          ) : (
+            <PredictionMarkets />
+          )}
+        </div>
+        <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} onAction={handleCommandAction} />
+
+          <WalletPicker
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          onConnected={() => setPickerOpen(false)}
+        />
+        <Dialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <HugeIcon icon={Logout01Icon} size={22} />
+                Disconnect wallet?
+              </DialogTitle>
+              <DialogDescription>
+                Disconnect {wallet?.adapter.name ?? "your wallet"}
+                {publicKey
+                  ? ` (${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)})`
+                  : ""}
+                ? You&apos;ll need to reconnect to see your wallet.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
               <Button
                 type="button"
-                className="h-10 w-full rounded-xl"
+                variant="outline"
+                onClick={() => setDisconnectOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="default"
                 onClick={() => {
-                  setMenuOpen(false);
-                  setPickerOpen(true);
+                  setDisconnectOpen(false);
+                  disconnect();
                 }}
               >
-                Connect Wallet
+                Disconnect
               </Button>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
-      <WalletPicker
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        onConnected={() => setPickerOpen(false)}
-      />
-      <Dialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <HugeIcon icon={Logout01Icon} size={22} />
-              Disconnect wallet?
-            </DialogTitle>
-            <DialogDescription>
-              Disconnect {wallet?.adapter.name ?? "your wallet"}
-              {publicKey
-                ? ` (${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)})`
-                : ""}
-              ? You&apos;ll need to reconnect to see your wallet.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDisconnectOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              onClick={() => {
-                setDisconnectOpen(false);
-                disconnect();
-              }}
-            >
-              Disconnect
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </main>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+    </SidebarInset>
+    </SidebarProvider>
   );
 }

@@ -83,7 +83,7 @@ export default function Login() {
         .tt-hero-title{display:flex;flex-direction:column;align-items:center;font-size:clamp(56px,10.5vw,140px);font-weight:800;letter-spacing:-.055em;line-height:.98;padding-bottom:.06em;text-shadow:0 10px 50px rgba(10,42,107,.45)}
         .tt-hero-title-line{display:flex;justify-content:center}
         .tt-hero-title-ch{display:inline-block;animation:tt-rise-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 55ms + 120ms)}
-        .tt-hero-tagline{margin-top:clamp(4px,1vw,10px);font-size:clamp(21px,2.4vw,30px);font-weight:500;letter-spacing:-.02em;line-height:1.22;text-shadow:0 2px 20px rgba(10,42,107,.5)}
+        .tt-hero-tagline{margin-top:clamp(4px,1vw,10px);font-size:clamp(21px,2.4vw,30px);font-weight:500;letter-spacing:-.02em;line-height:1.22;color:#d9e4f5;text-shadow:0 2px 20px rgba(10,42,107,.35)}
         .tt-hero-tag-line{display:block;animation:tt-rise-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 90ms + 520ms)}
         .tt-hero-ctas{pointer-events:auto}
         @keyframes tt-rise-in{from{opacity:0;transform:translateY(.35em);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
@@ -107,8 +107,7 @@ export default function Login() {
           href="https://github.com/suvo-sos/betify"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-bold text-[#0c0e13]"
-          style={{ background: "#ACEF3E" }}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-[#ACEF3E] px-3 text-sm font-bold text-[#0c0e13] shadow-sm transition-[background-color,transform,box-shadow] duration-150 ease-out hover:bg-[#9fe040] hover:shadow-md active:scale-[0.96] active:bg-[#8fd635] focus-visible:ring-2 focus-visible:ring-[#ACEF3E]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:outline-none"
         >
           <HugeIcon icon={Github01Icon} size={16} />
           GitHub

@@ -114,7 +114,7 @@ const savedStocksTool = knowledgeTool(
 
 const paperAccountTool = knowledgeTool(
   "get_paper_account",
-  "The user's paper trading account: cash, total deposited, holdings (symbol, quantity, average buy price in rupees) and recent trades. Use it when they ask about their paper trading, balance, holdings, P&L or trades. For a live value of a holding, look up its current price with web_search.",
+  "The user's Paper Account: cash, total deposited, holdings (symbol, quantity, average buy price in rupees) and recent trades. Use it when they ask about their Paper Account, balance, holdings, P&L or trades. For a live value of a holding, look up its current price with web_search.",
   getPaperAccount,
 );
 

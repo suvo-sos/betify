@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2Icon } from "lucide-react";
+import { CircleAlertIcon, Loader2Icon } from "lucide-react";
 import { PublicKey } from "@solana/web3.js";
 import { decodeName, solscanTxUrl } from "@pm-amm/sdk";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -17,12 +19,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   ActivityIcon,
   Calendar03Icon,
   CheckListIcon,
   CheckmarkCircle02Icon,
+  CheckmarkSquare03Icon,
   Clock01Icon,
   HelpCircleIcon,
   Link01Icon,
@@ -119,6 +129,14 @@ function toLocalInput(ms: number): string {
 }
 
 /** datetime-local value → ms, or NaN when unparseable. */
+/** The first handful of words of a verdict reason, for the header chip. */
+function shortReason(reason: string | undefined): string {
+  if (!reason) return "Rejected";
+  const head = (reason.split(/[:.]/)[0] ?? reason).trim() || reason.trim();
+  const words = head.split(/\s+/).slice(0, 6).join(" ");
+  return words.length > 52 ? `${words.slice(0, 52).trimEnd()}…` : words;
+}
+
 function parseLocalInput(value: string): number {
   const t = new Date(value).getTime();
   return t;
@@ -241,7 +259,6 @@ export function PredictionMarkets({
   const [loading, setLoading] = useState(!initialSnapshot);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
 
   // Live clock for the countdowns (see lib/pm-amm useNow/liveTimeLeft):
   // derived from the absolute on-chain end time, so every user sees the
@@ -269,6 +286,9 @@ export function PredictionMarkets({
   // create (price + liquidity + SOL) happens later, at the Open step
   // in the Upcoming section.
   const [createOpen, setCreateOpen] = useState(false);
+  // The dialog has two steps: the form (details) and the Verify tab
+  // (agent run + verdict + Create).
+  const [createTab, setCreateTab] = useState<"form" | "verify">("form");
   const [question, setQuestion] = useState("");
   const [endAt, setEndAt] = useState("");
   const [resolutionCriteria, setResolutionCriteria] = useState("");
@@ -277,6 +297,11 @@ export function PredictionMarkets({
   // optional. Sent with the record POST when the market is listed.
   const [createImageUrl, setCreateImageUrl] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Form check: tapping Verify without filling the fields keeps the
+  // user on the form, names the next field to fill (formError) and
+  // paints that field red (invalidField = its input id).
+  const [formError, setFormError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<string | null>(null);
   // Verifier: the agent run (steps shown live under the dialog) and
   // its verdict. True while it is checking.
   const [verifyBusy, setVerifyBusy] = useState(false);
@@ -287,6 +312,22 @@ export function PredictionMarkets({
   // the POST is in flight.
   const [verifyListed, setVerifyListed] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
+  // The verdict in a few words, shown in the dialog header next to the
+  // help icon instead of a full-width Alert. The full reason stays in
+  // the tooltip (title) and in the trace's verdict line.
+  const verifyShort = verifyListed
+    ? "Listed"
+    : verifyResult
+      ? verifyResult.error
+        ? "Could not check"
+        : verifyResult.approved
+          ? "Approved"
+          : shortReason(verifyResult.reason)
+      : null;
+  const verifyBad =
+    verifyResult !== null &&
+    !verifyListed &&
+    (Boolean(verifyResult.error) || !verifyResult.approved);
 
   // Open dialog — an approved Upcoming market, opened on-chain by its
   // creator at/after the start time. Price + liquidity are on-chain
@@ -447,58 +488,53 @@ export function PredictionMarkets({
   const lastSeenPostRef = useRef(0);
 
   // Full discovery: fetchAllMarkets is one heavy getProgramAccounts call
-  // (10k+ accounts on devnet), so it runs on mount, on manual Refresh,
-  // and after a trade — NOT on every poll.
-  const discoverAll = useCallback(
-    async (showSpinner = false) => {
-      if (showSpinner) setRefreshing(true);
-      try {
-        const client = getReadOnlyClient();
-        const [live, res] = await Promise.all([
-          fetchLiveMarkets(client),
-          fetchResolvedMarkets(client),
-        ]);
-        setMarkets(live);
-        setResolved(res);
-        // Cover images for the displayed live markets (once per PDA).
-        void loadLiveImages(live.map((m) => m.pda.toBase58()));
-        // Keep the displayed list for the next cold load (best-effort).
-        void saveMarketSnapshot(client, live, res);
-        // Remember what was seen, so expired markets can show up in
-        // "Recently ended" later. Silent — never blocks the list.
-        setSeenMarkets((prev) => mergeSeenMarkets(prev, live));
-        // Record the displayed devnet markets in D1 (source 'seen')
-        // so the scheduled agent ends them on time for EVERY user.
-        // Fire-and-forget, throttled to once per 60s per session.
-        if (live.length > 0 && Date.now() - lastSeenPostRef.current >= 60_000) {
-          lastSeenPostRef.current = Date.now();
-          fetch("/api/markets/seen", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              markets: live.map((m) => ({
-                marketId: m.pda.toBase58(),
-                question: m.name,
-                expiresAt: m.expiresAtMs,
-              })),
-            }),
-          }).catch(() => undefined);
-        }
-        setLoadError(null);
-        setUpdatedAt(Date.now());
-        if (burnerPublicKey) {
-          const pos = await fetchPositions(client, [...live, ...res], burnerPublicKey);
-          setPositions(pos);
-        }
-      } catch (e) {
-        setLoadError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+  // (10k+ accounts on devnet), so it runs on mount and after a trade —
+  // NOT on every poll.
+  const discoverAll = useCallback(async () => {
+    try {
+      const client = getReadOnlyClient();
+      const [live, res] = await Promise.all([
+        fetchLiveMarkets(client),
+        fetchResolvedMarkets(client),
+      ]);
+      setMarkets(live);
+      setResolved(res);
+      // Cover images for the displayed live markets (once per PDA).
+      void loadLiveImages(live.map((m) => m.pda.toBase58()));
+      // Keep the displayed list for the next cold load (best-effort).
+      void saveMarketSnapshot(client, live, res);
+      // Remember what was seen, so expired markets can show up in
+      // "Recently ended" later. Silent — never blocks the list.
+      setSeenMarkets((prev) => mergeSeenMarkets(prev, live));
+      // Record the displayed devnet markets in D1 (source 'seen')
+      // so the scheduled agent ends them on time for EVERY user.
+      // Fire-and-forget, throttled to once per 60s per session.
+      if (live.length > 0 && Date.now() - lastSeenPostRef.current >= 60_000) {
+        lastSeenPostRef.current = Date.now();
+        fetch("/api/markets/seen", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            markets: live.map((m) => ({
+              marketId: m.pda.toBase58(),
+              question: m.name,
+              expiresAt: m.expiresAtMs,
+            })),
+          }),
+        }).catch(() => undefined);
       }
-    },
-    [burnerPublicKey, loadLiveImages],
-  );
+      setLoadError(null);
+      setUpdatedAt(Date.now());
+      if (burnerPublicKey) {
+        const pos = await fetchPositions(client, [...live, ...res], burnerPublicKey);
+        setPositions(pos);
+      }
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [burnerPublicKey, loadLiveImages]);
 
   // Light poll: re-read just the displayed markets in ONE batched call
   // and recompute their prices for `now` (no full discovery).
@@ -813,6 +849,72 @@ export function PredictionMarkets({
   }
 
   /**
+   * The form's own requirement list, checked BEFORE the Verifier runs.
+   * Returns the first thing still missing (with the id of the field to
+   * focus), or null when the draft is complete.
+   */
+  function draftProblem(): { field: string; message: string } | null {
+    const name = question.trim();
+    const criteria = resolutionCriteria.trim();
+    const source = resolutionSource.trim();
+    const startMs = Date.now() + 5 * 60 * 1000;
+    const endMs = parseLocalInput(endAt);
+    if (!name || name.length > 64) {
+      return {
+        field: "market-question",
+        message: "Fill in the question first: what the market asks, 1 to 64 characters.",
+      };
+    }
+    if (!Number.isFinite(endMs) || endMs <= startMs) {
+      return {
+        field: "market-ends",
+        message: "Pick an end time that is after the start (5 minutes from now).",
+      };
+    }
+    if (endMs - startMs < 3600_000) {
+      return {
+        field: "market-ends",
+        message: "A market has to run at least 1 hour.",
+      };
+    }
+    if (!criteria) {
+      return {
+        field: "market-criteria",
+        message: "Fill in the resolution criteria: what exactly makes this YES?",
+      };
+    }
+    if (!source) {
+      return {
+        field: "market-source",
+        message: "Fill in the resolution source: who decides the outcome?",
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Verify Button on the form: fill-check first, then hand over to the
+   * Verifier tab. An incomplete form never leaves the form.
+   */
+  function startVerify() {
+    const problem = draftProblem();
+    if (problem) {
+      setFormError(problem.message);
+      setInvalidField(problem.field);
+      const el = document.getElementById(problem.field);
+      (el as HTMLInputElement | HTMLTextAreaElement | null)?.focus({
+        preventScroll: true,
+      });
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    setFormError(null);
+    setInvalidField(null);
+    setCreateTab("verify");
+    void verifyMarket();
+  }
+
+  /**
    * Verify only: runs the Verifier agent's 10-step check on the
    * proposed market. Needs NO SOL — it is an AI check, never a chain
    * transaction. Approved → the dialog shows a Create Button; the
@@ -829,24 +931,14 @@ export function PredictionMarkets({
     // user never picks it and cannot backdate it.
     const startMs = Date.now() + 5 * 60 * 1000;
     const endMs = parseLocalInput(endAt);
-    if (!name || name.length > 64) {
-      setCreateError("Question must be 1–64 characters.");
-      return;
-    }
-    if (!Number.isFinite(endMs) || endMs <= startMs) {
-      setCreateError("End time must be after the start time.");
-      return;
-    }
-    if (endMs - startMs < 3600_000) {
-      setCreateError("Market must run at least 1 hour.");
-      return;
-    }
-    if (!criteria) {
-      setCreateError("Resolution criteria is required — what exactly makes this YES?");
-      return;
-    }
-    if (!source) {
-      setCreateError("Resolution source is required — who decides the outcome?");
+    const problem = draftProblem();
+    if (problem) {
+      // Incomplete draft: back to the form, where the message and the
+      // red field are visible.
+      setFormError(problem.message);
+      setInvalidField(problem.field);
+      setCreateError(null);
+      setCreateTab("form");
       return;
     }
     if (!burnerPublicKey) {
@@ -970,11 +1062,14 @@ export function PredictionMarkets({
     const end = start + 24 * 60 * 60 * 1000;
     setEndAt(toLocalInput(end));
     setCreateImageUrl(null);
+    setFormError(null);
+    setInvalidField(null);
     setVerifySteps([]);
     setVerifyResult(null);
     setVerifyListed(false);
     setCreateBusy(false);
     setCreateError(null);
+    setCreateTab("form");
     setCreateOpen(true);
   }
 
@@ -1679,9 +1774,9 @@ export function PredictionMarkets({
           </Card>
         )}
 
-        {/* Tab group + Create — compact Live / Upcoming / Ended pills on
-            the left, with the Create button pushed to the right. The
-            selected tab is accent-blue instead of the default white. */}
+        {/* Toolbar — compact Live / Upcoming / Ended pills, the search
+            field, and the Create button in one row. The selected tab is
+            accent-blue instead of the default white. */}
         <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
           <ButtonGroup>
             <Button
@@ -1689,9 +1784,9 @@ export function PredictionMarkets({
               variant="outline"
               size="sm"
               className={cn(
-                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold",
+                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors duration-200 ease-out hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
                 listTab === "live" &&
-                  "border-transparent bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground",
+                  "border-transparent bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               )}
               aria-pressed={listTab === "live"}
               onClick={() => setListTab("live")}
@@ -1704,9 +1799,9 @@ export function PredictionMarkets({
               variant="outline"
               size="sm"
               className={cn(
-                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold",
+                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors duration-200 ease-out hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
                 listTab === "upcoming" &&
-                  "border-transparent bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground",
+                  "border-transparent bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               )}
               aria-pressed={listTab === "upcoming"}
               onClick={() => setListTab("upcoming")}
@@ -1719,9 +1814,9 @@ export function PredictionMarkets({
               variant="outline"
               size="sm"
               className={cn(
-                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold",
+                "h-8 w-auto gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors duration-200 ease-out hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
                 listTab === "ended" &&
-                  "border-transparent bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground",
+                  "border-transparent bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               )}
               aria-pressed={listTab === "ended"}
               onClick={() => setListTab("ended")}
@@ -1730,24 +1825,10 @@ export function PredictionMarkets({
               Ended
             </Button>
           </ButtonGroup>
-          <Button
-            type="button"
-            size="sm"
-            className="ml-auto h-8 shrink-0 rounded-full px-3 text-[13px]"
-            onClick={() => openCreateDialog()}
-          >
-            <HugeIcon icon={PlusSignIcon} size={14} />
-            Create
-          </Button>
-        </div>
-
-        {/* Search + Refresh — Refresh reloads whichever tab is
-            active (live discovery, upcoming, or ended). */}
-        <div className="mb-3 flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1 basis-40">
             <HugeIcon
               icon={Search01Icon}
-              size={16}
+              size={14}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
             <Input
@@ -1755,29 +1836,20 @@ export function PredictionMarkets({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search markets…"
               aria-label="Search markets"
-              className="h-11 rounded-full pl-9"
+              className="h-8 rounded-full pl-8 pr-3 text-[13px]"
             />
           </div>
           <Button
             type="button"
-            variant="outline"
-            size="icon"
-            className="h-11 w-11 shrink-0 rounded-full"
-            aria-label="Refresh markets"
-            onClick={() => {
-              if (listTab === "upcoming") void loadUpcoming();
-              else if (listTab === "ended") void loadRecentEnded();
-              else void discoverAll(true);
-            }}
-            disabled={refreshing && listTab === "live"}
+            size="sm"
+            className="h-8 shrink-0 rounded-full px-3 text-[13px]"
+            onClick={() => openCreateDialog()}
           >
-            {refreshing && listTab === "live" ? (
-              <Loader2Icon className="size-4 animate-spin" />
-            ) : (
-              <HugeIcon icon={RefreshIcon} size={16} />
-            )}
+            <HugeIcon icon={PlusSignIcon} size={14} />
+            Create
           </Button>
         </div>
+
         {listTab === "live" ? (
           <>
             {loading ? (
@@ -2652,162 +2724,329 @@ export function PredictionMarkets({
             checks it against the web, approved markets list as
             Upcoming. No SOL needed to verify. */}
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          {/* Scrolls internally: the verifier run grows with its source
-              cards, and without a max-height the Verify / Close buttons
-              fell below the viewport with no way to reach them. */}
-          <DialogContent className="max-w-sm max-h-[85dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Create a market</DialogTitle>
-              <DialogDescription>
-                Propose a YES/NO market. The Verify agent runs a
-                10-step check against the web — if every step passes,
-                tap Create to list it as Upcoming, then open it
-                on-chain when it starts.
-              </DialogDescription>
+          {/* Fixed-size frame (same height/width on both tabs) with the
+              body inside a shadcn ScrollArea: the verifier run grows with
+              its source cards, and without a constrained, scrollable body
+              the Verify / Close buttons fell below the viewport with no
+              way to reach them. Header stays pinned. */}
+          <DialogContent
+            className="w-full max-w-[calc(100%-2rem)] sm:max-w-[52rem] h-[min(85dvh,46rem)] grid-rows-[auto_minmax(0,1fr)] rounded-2xl bg-white dark:bg-[#252525] overflow-hidden"
+            aria-describedby={undefined}
+          >
+            <DialogHeader className="mb-1 gap-2 pb-1">
+              <DialogTitle className="sr-only">Create a market</DialogTitle>
+              <div className="flex min-w-0 items-center gap-2">
+                <ButtonGroup>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={createTab === "form" ? "default" : "outline"}
+                    className="h-7 rounded-l-full px-3 text-sm"
+                    aria-pressed={createTab === "form"}
+                    onClick={() => setCreateTab("form")}
+                  >
+                    Create a market
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={createTab === "verify" ? "default" : "outline"}
+                    className="h-7 rounded-r-full px-3 text-sm"
+                    aria-pressed={createTab === "verify"}
+                    onClick={() => setCreateTab("verify")}
+                  >
+                    Verify
+                  </Button>
+                </ButtonGroup>
+                <TooltipProvider delayDuration={150}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="How creating a market works"
+                        className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        <HugeIcon icon={HelpCircleIcon} size={13} />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-64">
+                      Propose a YES/NO market. The Verify agent runs a 10-step
+                      check against the web. If every step passes, tap Create to
+                      list it as Upcoming, then open it on-chain when it starts.
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+                {verifyShort ? (
+                  <span
+                    title={verifyResult?.reason ?? verifyResult?.error ?? undefined}
+                    className={cn(
+                      "ml-auto min-w-0 truncate text-right text-[11px] font-medium",
+                      verifyBad
+                        ? "text-destructive"
+                        : "text-emerald-600 dark:text-emerald-400",
+                    )}
+                  >
+                    {verifyShort}
+                  </span>
+                ) : null}
+              </div>
             </DialogHeader>
-            <div className="flex flex-col gap-3">
-              <div>
-                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <HugeIcon icon={HelpCircleIcon} size={12} />
-                  Question
-                </label>
-                <Input
-                  value={question}
-                  onChange={(e) => {
-                    setQuestion(e.target.value);
-                    // Editing the inputs invalidates the old verdict
-                    // (the approval was for the previous values).
-                    setVerifyResult(null);
-                    setVerifyListed(false);
-                  }}
-                  placeholder="Will SOL be above $70 by Friday?"
-                  maxLength={64}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <HugeIcon icon={PlayIcon} size={12} />
-                    Starts
-                  </label>
-                  <p className="flex h-9 items-center text-sm text-muted-foreground">
-                    In 5 minutes
-                  </p>
-                </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <HugeIcon icon={Calendar03Icon} size={12} />
-                    Ends
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    step="1"
-                    value={endAt}
-                    onChange={(e) => {
-                      setEndAt(e.target.value);
-                      setVerifyResult(null);
-                      setVerifyListed(false);
-                    }}
+
+            <ScrollArea className="min-h-0 pr-2">
+              {createTab === "form" ? (
+                <div className="flex min-w-0 flex-col gap-3">
+                  {formError ? (
+                    <Alert
+                      variant="destructive"
+                      className="gap-x-2 px-2.5 py-1.5 text-xs [&>svg]:size-3.5"
+                    >
+                      <CircleAlertIcon />
+                      <AlertDescription className="text-xs leading-snug">
+                        {formError}
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  <div className="grid gap-1.5">
+                    <Label
+                      htmlFor="market-question"
+                      className="text-sm font-medium text-muted-foreground"
+                    >
+                      <HugeIcon icon={HelpCircleIcon} size={15} />
+                      Question
+                    </Label>
+                    <Input
+                      id="market-question"
+                      className="text-muted-foreground placeholder:text-muted-foreground/60"
+                      aria-invalid={invalidField === "market-question"}
+                      value={question}
+                      onChange={(e) => {
+                        setQuestion(e.target.value);
+                        setFormError(null);
+                        setInvalidField(null);
+                        // Editing the inputs invalidates the old verdict
+                        // (the approval was for the previous values).
+                        setVerifyResult(null);
+                        setVerifyListed(false);
+                      }}
+                      placeholder="Will SOL be above $70 by Friday?"
+                      maxLength={64}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="grid gap-1.5">
+                      <Label className="text-sm font-medium text-muted-foreground">
+                        <HugeIcon icon={PlayIcon} size={15} />
+                        Starts
+                      </Label>
+                      <div className="flex h-9 items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground">
+                        In 5 minutes
+                      </div>
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label
+                        htmlFor="market-ends"
+                        className="text-sm font-medium text-muted-foreground"
+                      >
+                        <HugeIcon icon={Calendar03Icon} size={15} />
+                        Ends
+                      </Label>
+                      <Input
+                        id="market-ends"
+                        className="text-muted-foreground placeholder:text-muted-foreground/60"
+                        aria-invalid={invalidField === "market-ends"}
+                        type="datetime-local"
+                        step="1"
+                        value={endAt}
+                        onChange={(e) => {
+                          setEndAt(e.target.value);
+                          setFormError(null);
+                          setInvalidField(null);
+                          setVerifyResult(null);
+                          setVerifyListed(false);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-1.5">
+                    <Label
+                      htmlFor="market-criteria"
+                      className="text-sm font-medium text-muted-foreground"
+                    >
+                      <HugeIcon icon={CheckListIcon} size={15} />
+                      Resolution criteria
+                    </Label>
+                    <Textarea
+                      id="market-criteria"
+                      className="text-muted-foreground placeholder:text-muted-foreground/60"
+                      aria-invalid={invalidField === "market-criteria"}
+                      value={resolutionCriteria}
+                      onChange={(e) => {
+                        setResolutionCriteria(e.target.value);
+                        setFormError(null);
+                        setInvalidField(null);
+                        setVerifyResult(null);
+                        setVerifyListed(false);
+                      }}
+                      placeholder="What exactly makes this YES? e.g. The Fed announces a rate increase on Dec 9, 2026."
+                      maxLength={500}
+                      rows={3}
+                    />
+                  </div>
+
+                  <div className="grid gap-1.5">
+                    <Label
+                      htmlFor="market-source"
+                      className="text-sm font-medium text-muted-foreground"
+                    >
+                      <HugeIcon icon={Link01Icon} size={15} />
+                      Resolution source
+                    </Label>
+                    <Input
+                      id="market-source"
+                      className="text-muted-foreground placeholder:text-muted-foreground/60"
+                      aria-invalid={invalidField === "market-source"}
+                      value={resolutionSource}
+                      onChange={(e) => {
+                        setResolutionSource(e.target.value);
+                        setFormError(null);
+                        setInvalidField(null);
+                        setVerifyResult(null);
+                        setVerifyListed(false);
+                      }}
+                      placeholder="e.g. reuters.com or federalreserve.gov"
+                      maxLength={200}
+                    />
+                  </div>
+
+                  <MarketImageField
+                    value={createImageUrl}
+                    onChange={setCreateImageUrl}
+                    disabled={verifyListed}
                   />
+
+                  {createError ? (
+                    <Alert variant="destructive">
+                      <AlertTitle>Couldn&apos;t create the market</AlertTitle>
+                      <AlertDescription>{createError}</AlertDescription>
+                    </Alert>
+                  ) : null}
+
+                  <Separator />
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-9 rounded-full bg-[#ACEF3E] px-4 text-xs text-[#0c0e13] hover:bg-[#9fe040] dark:bg-[#ACEF3E] dark:text-[#0c0e13] dark:hover:bg-[#9fe040]"
+                      disabled={!burnerPublicKey || verifyBusy}
+                      onClick={startVerify}
+                    >
+                      {verifyBusy ? "Checking…" : "Verify market"}
+                      {verifyBusy ? (
+                        <Loader2Icon className="size-3.5 animate-spin" />
+                      ) : (
+                        <HugeIcon icon={CheckmarkSquare03Icon} size={13} />
+                      )}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <HugeIcon icon={CheckListIcon} size={12} />
-                  Resolution criteria
-                </label>
-                <Textarea
-                  value={resolutionCriteria}
-                  onChange={(e) => {
-                    setResolutionCriteria(e.target.value);
-                    setVerifyResult(null);
-                    setVerifyListed(false);
-                  }}
-                  placeholder="What exactly makes this YES? e.g. The Fed announces a rate increase on Dec 9, 2026."
-                  maxLength={500}
-                  rows={2}
-                />
-              </div>
-              <div>
-                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <HugeIcon icon={Link01Icon} size={12} />
-                  Resolution source
-                </label>
-                <Input
-                  value={resolutionSource}
-                  onChange={(e) => {
-                    setResolutionSource(e.target.value);
-                    setVerifyResult(null);
-                    setVerifyListed(false);
-                  }}
-                  placeholder="e.g. reuters.com or federalreserve.gov"
-                  maxLength={200}
-                />
-              </div>
-              <MarketImageField
-                value={createImageUrl}
-                onChange={setCreateImageUrl}
-                disabled={verifyListed}
-              />
-              {createError ? (
-                <p className="text-sm text-destructive">{createError}</p>
-              ) : null}
-              {verifyResult && verifyResult.error ? (
-                <p className="text-sm text-amber-600">
-                  Couldn&apos;t check this market: {verifyResult.error} Tap
-                  Verify to try again.
-                </p>
-              ) : null}
-              {verifyResult && !verifyResult.approved && !verifyResult.error ? (
-                <p className="text-sm text-destructive">
-                  Verifier rejected this market: {verifyResult.reason}
-                </p>
-              ) : null}
-              {verifyResult && verifyResult.approved && !verifyListed ? (
-                <p className="text-sm text-emerald-600">
-                  Approved — all 10 checks passed. Tap Create below to
-                  list this market as Upcoming.
-                </p>
-              ) : null}
-              {verifyListed ? (
-                <p className="text-sm text-emerald-600">
-                  Listed as Upcoming. Open it on-chain when it starts.
-                </p>
-              ) : null}
-              <ResolverRun steps={verifySteps} running={verifyBusy} title="Verifier agent run" />
-              <Button
-                type="button"
-                className="h-11"
-                disabled={!burnerPublicKey || verifyBusy || verifyResult?.approved === true}
-                onClick={() => void verifyMarket()}
-              >
-                {verifyBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
-                {verifyBusy
-                  ? "Verifier is checking…"
-                  : verifyListed
-                    ? "Listed as Upcoming"
-                    : verifyResult?.approved
-                      ? "Approved — tap Create below"
-                      : !burnerPublicKey
-                        ? "Setting up test wallet…"
-                        : "Verify market"}
-              </Button>
-              {verifyResult && verifyResult.approved && !verifyListed ? (
-                <Button
-                  type="button"
-                  className="h-11"
-                  disabled={createBusy}
-                  onClick={() => void createVerifiedMarket()}
-                >
-                  {createBusy ? (
-                    <Loader2Icon className="size-4 animate-spin" />
-                  ) : (
-                    <HugeIcon icon={PlusSignIcon} size={16} />
-                  )}
-                  {createBusy ? "Creating market…" : "Create market"}
-                </Button>
-              ) : null}
-            </div>
+              ) : (
+                <div className="flex min-w-0 flex-col gap-3">
+                  {createError ? (
+                    <Alert variant="destructive">
+                      <AlertTitle>Couldn&apos;t create the market</AlertTitle>
+                      <AlertDescription>{createError}</AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {verifyResult && verifyResult.error ? (
+                    <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400">
+                      <AlertTitle>Couldn&apos;t check this market</AlertTitle>
+                      <AlertDescription className="text-amber-700/90 dark:text-amber-400/90">
+                        {verifyResult.error} Tap Verify to try again.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {verifyResult && verifyResult.approved && !verifyListed ? (
+                    <Alert className="border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400">
+                      <AlertTitle>Approved</AlertTitle>
+                      <AlertDescription className="text-emerald-700/90 dark:text-emerald-400/90">
+                        All 10 checks passed. Tap Create below to list this market
+                        as Upcoming.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {verifyListed ? (
+                    <Alert className="border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400">
+                      <AlertTitle>Listed as Upcoming</AlertTitle>
+                      <AlertDescription className="text-emerald-700/90 dark:text-emerald-400/90">
+                        Open it on-chain when it starts.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {verifySteps.length === 0 && !verifyBusy ? (
+                    <p className="text-sm text-muted-foreground">
+                      No checks yet. Tap Verify to run the 10-step check.
+                    </p>
+                  ) : null}
+                  <ResolverRun
+                    steps={verifySteps}
+                    running={verifyBusy}
+                    title="Verifier agent run"
+                  />
+                  <Separator />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 rounded-full px-3 text-xs"
+                      onClick={() => setCreateTab("form")}
+                    >
+                      Back
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 rounded-full bg-[#ACEF3E] px-3 text-xs text-[#0c0e13] hover:bg-[#9fe040] dark:bg-[#ACEF3E] dark:text-[#0c0e13] dark:hover:bg-[#9fe040]"
+                      disabled={!burnerPublicKey || verifyBusy || verifyResult?.approved === true}
+                      onClick={() => void verifyMarket()}
+                    >
+                      {verifyBusy
+                        ? "Checking…"
+                        : verifyListed
+                          ? "Listed"
+                          : verifyResult?.approved
+                            ? "Approved"
+                            : !burnerPublicKey
+                              ? "Wallet…"
+                              : "Verify market"}
+                      {verifyBusy ? (
+                        <Loader2Icon className="size-3.5 animate-spin" />
+                      ) : (
+                        <HugeIcon icon={CheckmarkSquare03Icon} size={12} />
+                      )}
+                    </Button>
+                    {verifyResult && verifyResult.approved && !verifyListed ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 rounded-full px-3 text-xs"
+                        disabled={createBusy}
+                        onClick={() => void createVerifiedMarket()}
+                      >
+                        {createBusy ? (
+                          <Loader2Icon className="size-3.5 animate-spin" />
+                        ) : (
+                          <HugeIcon icon={PlusSignIcon} size={12} />
+                        )}
+                        {createBusy ? "Creating…" : "Create market"}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+            </ScrollArea>
           </DialogContent>
         </Dialog>
 

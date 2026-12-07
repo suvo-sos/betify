@@ -1,0 +1,176 @@
+/**
+ * The Verify agent: system prompt, the terminal `submit_verdict` tool,
+ * and the server-side validation of the model's verdict.
+ *
+ * SERVER ONLY. The prompt is the quality lever here, so it is explicit
+ * about the three things the old pipeline got wrong: it searched the
+ * raw "Will ..." question, it never read a page, and it accepted
+ * results about a different event as coverage.
+ */
+
+import { jsonSchema, tool } from "ai";
+import { VERIFY_CHECKS, type VerifyCheck } from "@/lib/verify-checks";
+
+export interface VerifyVerdict {
+  approved: boolean;
+  reason: string;
+  checks: VerifyCheck[];
+}
+
+export const VERIFY_SYSTEM_PROMPT = [
+  "You are the Verify Agent for Betify, a prediction market app.",
+  "",
+  "WHAT A MARKET IS: people bet YES or NO on whether a clearly defined event happens by a set time. Each market has a question, a start time, an end time, resolution criteria (what exactly makes it YES), and a resolution source (the public source whose report decides it). Winners are paid from the resolution source's report.",
+  "",
+  "YOUR JOB: before a market can be created you must check it. You have tools and you are expected to use them in a loop, not in one pass:",
+  "- get_time: the real clock against the market's start and end.",
+  "- search_web: find pages. You can call it many times with different queries.",
+  "- read_page: read a page as markdown. A headline is not evidence; the article text is.",
+  "- get_price: a coin's verified price at a timestamp, only for price markets.",
+  "- submit_verdict: the final answer. The run ends when you call it.",
+  "",
+  "HOW TO WORK (follow this order):",
+  "1. Read the market text. Write down what must be true for this market to be resolvable.",
+  "2. Call get_time and check the timing facts it returns.",
+  "3. Turn the question into SEARCH QUERIES, not the raw question. Drop 'Will', keep the subject, the specific event, and the year or edition. Search in the country the event happens in.",
+  "4. Look at what came back. If the results are about a DIFFERENT event, a different year, a different tournament edition, or a different subject, that is not evidence for this market. Search again with a corrected query. A common failure is searching an annual event and getting last year's final.",
+  "5. read_page on the one or two results most likely to actually state the fact you need. Judge 'source' and 'real' from page text, never from a headline alone.",
+  "6. If the market names a resolution source, search for that source's own page for this event and read it. If that source has no such page or section, the source check fails.",
+  "7. Call submit_verdict once, with all 10 checks.",
+  "",
+  "THE 10 CHECKS:",
+  ...VERIFY_CHECKS.map(
+    (c, i) => `${i + 1}. ${c.id} (${c.name}): ${c.meaning}`,
+  ),
+  "",
+  "RULES:",
+  "- Never judge a live or future event from memory. If you did not see it in a tool result, you do not know it.",
+  "- Never invent a URL. Everything you rely on must come from a tool result.",
+  "- A future event is real if it is defined and reported: a fixture, a schedule, an official announcement, a date. Do not fail 'real' just because the event has not happened yet.",
+  "- But a generic mention of the subject is not coverage of this specific event. 'Bitcoin exists' does not verify 'Bitcoin above $100,000 on 31 Dec 2026'.",
+  "- If web search is broken or rate-limited, say so in the reason and fail the checks that need evidence (source, real). Do not fail the market for a broken tool: set approved false but make the reason clear that checking failed, not that the market is bad.",
+  "- Be strict but fair. Rejecting a good market is a cost too, but approving a market nobody can fairly judge is worse.",
+  "- 'approved' is true ONLY when all 10 checks passed.",
+  "",
+  "Call submit_verdict exactly once, after your research. Do not answer in prose: the verdict is the tool call.",
+].join("\n");
+
+export function buildVerifyPrompt(
+  market: {
+    question: string;
+    criteria: string;
+    source: string;
+    startAtMs: number;
+    endAtMs: number;
+  },
+  opts: { nowUtc: string; priceNote?: string },
+): string {
+  return [
+    "Check this proposed market.",
+    "",
+    `Question: ${market.question}`,
+    `Resolution criteria: ${market.criteria || "(none written)"}`,
+    `Resolution source: ${market.source || "(none named)"}`,
+    `Starts: ${new Date(market.startAtMs).toUTCString()}`,
+    `Ends: ${new Date(market.endAtMs).toUTCString()}`,
+    `Right now: ${opts.nowUtc}`,
+    ...(opts.priceNote ? ["", opts.priceNote] : []),
+    "",
+    "Research it with your tools, then call submit_verdict.",
+  ].join("\n");
+}
+
+/**
+ * The terminal tool. The loop stops on it (`hasToolCall`), and the
+ * server reads its input back out of the steps and re-validates it:
+ * the model's `approved` is a claim, the code decides.
+ */
+export function createSubmitVerdictTool() {
+  return tool({
+    description:
+      "Submit the final verdict for the market. Call this exactly once, after your research is done. All 10 checks are required, in order.",
+    inputSchema: jsonSchema<{
+      approved: boolean;
+      reason: string;
+      checks: { id: string; passed: boolean; reason: string }[];
+    }>({
+      type: "object",
+      properties: {
+        approved: {
+          type: "boolean",
+          description: "True only when every one of the 10 checks passed.",
+        },
+        reason: {
+          type: "string",
+          description:
+            "One short sentence for the user, naming the decisive check if it failed.",
+        },
+        checks: {
+          type: "array",
+          description: "All 10 checks, in order.",
+          items: {
+            type: "object",
+            properties: {
+              id: {
+                type: "string",
+                description: `One of: ${VERIFY_CHECKS.map((c) => c.id).join(", ")}.`,
+              },
+              passed: { type: "boolean" },
+              reason: {
+                type: "string",
+                description:
+                  "One short sentence: what evidence decided this check.",
+              },
+            },
+            required: ["id", "passed", "reason"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["approved", "reason", "checks"],
+      additionalProperties: false,
+    }),
+    execute: async ({ approved, checks }) => ({
+      recorded: true,
+      // The receipt the model sees. The truth is recomputed server-side.
+      checksReported: Array.isArray(checks) ? checks.length : 0,
+      approved,
+    }),
+  });
+}
+
+/**
+ * Validate the model's verdict against the canonical check list.
+ * Missing checks fail closed. `approved` is recomputed: the model cannot
+ * approve a market while reporting a failed check.
+ */
+export function normalizeVerdict(raw: unknown): VerifyVerdict | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.checks)) return null;
+
+  const reported = o.checks
+    .map((c) => (c ?? {}) as Record<string, unknown>)
+    .filter((c) => typeof c.id === "string");
+
+  const checks: VerifyCheck[] = VERIFY_CHECKS.map((def) => {
+    const hit = reported.find((c) => c.id === def.id);
+    const passed = hit?.passed === true;
+    const reason =
+      typeof hit?.reason === "string" && hit.reason.trim()
+        ? hit.reason.trim()
+        : "The agent did not report this check.";
+    return { id: def.id, name: def.name, passed, reason };
+  });
+
+  const allPassed = checks.every((c) => c.passed);
+  const claimed = o.approved === true;
+  const reason =
+    typeof o.reason === "string" && o.reason.trim()
+      ? o.reason.trim()
+      : claimed && allPassed
+        ? "All 10 checks passed."
+        : "One or more checks failed.";
+
+  return { approved: claimed && allPassed, reason, checks };
+}

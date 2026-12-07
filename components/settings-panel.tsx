@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import {
   deleteLayout,
   listLayouts,
@@ -12,29 +15,37 @@ import {
   type SavedLayout,
 } from "@/lib/layouts";
 import { InstallAppButton } from "@/components/install-app-button";
-import { HugeIcon } from "./huge-icon";
 
-export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+const THEMES = [
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+  { id: "terminal", label: "Terminal" },
+  { id: "system", label: "System" },
+] as const;
+
+/**
+ * Settings — a view inside the app shell (sidebar + header stay visible),
+ * built only from the shadcn/ui primitives. One compact card, no per-row
+ * explanatory copy.
+ */
+export function SettingsPanel({ onBack }: { onBack?: () => void }) {
   const { theme, setTheme } = useTheme();
   const [layouts, setLayouts] = React.useState<SavedLayout[]>([]);
   const [layoutName, setLayoutName] = React.useState("");
 
   React.useEffect(() => {
-    if (!open) return;
     setLayouts(listLayouts());
     setLayoutName("");
-  }, [open ]);
+  }, []);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!onBack) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onBack();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [onBack]);
 
   const handleSaveLayout = () => {
     saveLayout(layoutName);
@@ -48,90 +59,96 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
   };
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-background" role="dialog" aria-modal="true" aria-label="Settings">
-      <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-4 py-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold">Settings</h1>
-          <Button type="button" variant="ghost" size="icon" aria-label="Close settings" onClick={onClose}>
-            <HugeIcon icon={Cancel01Icon} size={18} />
-          </Button>
+    <div className="h-full overflow-y-auto bg-background">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-3 px-4 py-4">
+        <div className="flex items-center justify-between px-1">
+          <h1 className="text-base font-semibold">Settings</h1>
         </div>
 
-        <section className="mt-6">
-          <h2 className="text-base font-semibold">Appearance</h2>
-          <div className="mt-3 flex rounded-lg bg-muted p-1" role="group" aria-label="Theme">
-            {(["light", "dark", "terminal", "system"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTheme(t)}
-                className={
-                  theme === t
-                    ? "flex-1 rounded-md bg-card px-3 py-1.5 text-sm font-medium capitalize shadow-sm"
-                    : "flex-1 rounded-md px-3 py-1.5 text-sm font-medium capitalize text-muted-foreground hover:text-foreground"
-                }
-              >
-                {t === "system" ? "System" : t}
-              </button>
-            ))}
-          </div>
+        <Card className="gap-0 py-0">
+          <CardContent className="flex flex-col gap-4 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium">Theme</span>
+              <ButtonGroup>
+                {THEMES.map((t) => (
+                  <Button
+                    key={t.id}
+                    type="button"
+                    size="sm"
+                    variant={theme === t.id ? "default" : "outline"}
+                    aria-pressed={theme === t.id}
+                    onClick={() => setTheme(t.id)}
+                  >
+                    {t.label}
+                  </Button>
+                ))}
+              </ButtonGroup>
+            </div>
 
-          <h2 className="mt-8 text-base font-semibold">Saved layouts</h2>
-          <div className="mt-3 flex gap-2">
-            <input
-              type="text"
-              placeholder="Layout name"
-              aria-label="Layout name"
-              value={layoutName}
-              onChange={(e) => setLayoutName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleSaveLayout();
-              }}
-              className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleSaveLayout}
-              className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-            >
-              Save
-            </button>
-          </div>
-          {layouts.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">No saved layouts yet.</p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {layouts.map((l) => (
-                <li
-                  key={l.id}
-                  className="flex items-center gap-2 rounded-xl border border-border bg-card p-3"
+            <Separator />
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">Saved layouts</span>
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Layout name"
+                  aria-label="Layout name"
+                  className="h-8"
+                  value={layoutName}
+                  onChange={(e) => setLayoutName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleSaveLayout();
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={handleSaveLayout}
                 >
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{l.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {new Date(l.createdAt).toLocaleDateString()}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => loadLayout(l.id)}
-                    className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
-                  >
-                    Load
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteLayout(l.id)}
-                    className="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    Delete
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                  Save
+                </Button>
+              </div>
+              {layouts.length > 0 ? (
+                <ul className="divide-border mt-1 flex flex-col divide-y">
+                  {layouts.map((l) => (
+                    <li key={l.id} className="flex items-center gap-2 py-2">
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        {l.name}
+                      </span>
+                      <span className="text-muted-foreground shrink-0 text-xs">
+                        {new Date(l.createdAt).toLocaleDateString()}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => loadLayout(l.id)}
+                      >
+                        Load
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleDeleteLayout(l.id)}
+                      >
+                        Delete
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
 
-          <h2 className="mt-8 text-base font-semibold">Install app</h2>
-          <InstallAppButton variant="button" />
-        </section>
+            <Separator />
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">Install app</span>
+              <InstallAppButton variant="button" />
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

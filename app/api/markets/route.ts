@@ -4,12 +4,15 @@ import { getDb } from "@/lib/d1";
 /**
  * POST /api/markets { marketId, question, creator, durationSecs?,
  *   expiresAt?, startAt?, resolutionCriteria?, resolutionSource?,
- *   gatekeeperApproved?, gatekeeperReason?,
+ *   imageUrl?, gatekeeperApproved?, gatekeeperReason?,
  *   verifierApproved?, verifierReason?, status? } — records a market
  * in D1 (table prediction_markets). marketId is the on-chain market
  * PDA (base58) — the key every on-chain call needs. expires_at is
  * computed server-side from durationSecs, or taken from an explicit
  * expiresAt (the Upcoming flow sends exact start/end times).
+ * imageUrl is the optional cover image (Cloudinary-hosted URL or a
+ * pasted image link, capped at 500 chars, http(s) only) — stored in
+ * image_url and shown as the card banner.
  * INSERT OR IGNORE: a re-post of the same market is a no-op for the
  * base row, but the gatekeeper/verifier columns are always updated so
  * the agent's verdict is recorded even on a re-post.
@@ -40,6 +43,7 @@ export async function POST(req: Request) {
     startAt?: number;
     resolutionCriteria?: string;
     resolutionSource?: string;
+    imageUrl?: string;
     gatekeeperApproved?: boolean;
     gatekeeperReason?: string;
     verifierApproved?: boolean;
@@ -93,6 +97,13 @@ export async function POST(req: Request) {
     typeof body.resolutionSource === "string" && body.resolutionSource.trim()
       ? body.resolutionSource.trim().slice(0, 200)
       : null;
+  // Cover image: a Cloudinary-hosted URL or a pasted image link.
+  // http(s) only, capped at 500 chars; anything else is dropped
+  // rather than stored.
+  const imageUrl =
+    typeof body.imageUrl === "string" && /^https?:\/\//i.test(body.imageUrl.trim())
+      ? body.imageUrl.trim().slice(0, 500)
+      : null;
   const now = Date.now();
   const expiresAt = hasExpiresAt
     ? (expiresAtRaw as number)
@@ -108,10 +119,10 @@ export async function POST(req: Request) {
            (market_id, question, creator, created_at, expires_at, resolved,
             gatekeeper_approved, gatekeeper_reason, status, source,
             start_time, resolution_criteria, resolution_source,
-            verifier_approved, verifier_reason)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'created', ?, ?, ?, ?, ?)`,
+            verifier_approved, verifier_reason, image_url)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, status, startAt, resolutionCriteria, resolutionSource, verifierApproved, verifierReason)
+      .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, status, startAt, resolutionCriteria, resolutionSource, verifierApproved, verifierReason, imageUrl)
       .run();
     if (hasGatekeeper) {
       // The gatekeeper verdict belongs on the row even if the market

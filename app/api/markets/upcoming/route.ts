@@ -10,6 +10,7 @@ interface UpcomingRow {
   expires_at: number;
   resolution_criteria: string | null;
   resolution_source: string | null;
+  image_url: string | null;
 }
 
 /**
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
     const res = await db
       .prepare(
         `SELECT market_id, question, creator, created_at, start_time,
-                expires_at, resolution_criteria, resolution_source
+                expires_at, resolution_criteria, resolution_source, image_url
          FROM prediction_markets
          WHERE status = 'upcoming'
          ORDER BY start_time ASC
@@ -50,6 +51,7 @@ export async function GET(req: Request) {
       expiresAt: r.expires_at,
       resolutionCriteria: r.resolution_criteria,
       resolutionSource: r.resolution_source,
+      imageUrl: r.image_url ?? null,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

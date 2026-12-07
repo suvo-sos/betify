@@ -29,6 +29,7 @@ import {
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
+import { MarketImageField } from "@/components/market-image-field";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import {
@@ -97,6 +98,9 @@ export function BeliefAgent({
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSig, setCreateSig] = useState<string | null>(null);
+  // Cover image for the new market (Cloudinary upload or pasted link),
+  // optional. Sent with the record POST when the market is created.
+  const [createImageUrl, setCreateImageUrl] = useState<string | null>(null);
   const [gateChecking, setGateChecking] = useState(false);
   const [gateRejection, setGateRejection] = useState<string | null>(null);
   const [createMarketId, setCreateMarketId] = useState<number | null>(null);
@@ -121,6 +125,7 @@ export function BeliefAgent({
     setCreateSig(null);
     setCreateMarketId(null);
     setGateRejection(null);
+    setCreateImageUrl(null);
     setCreateOpen(true);
   }
 
@@ -302,6 +307,7 @@ export function BeliefAgent({
             question: name,
             creator: burnerPublicKey.toBase58(),
             durationSecs,
+            imageUrl: createImageUrl ?? undefined,
             gatekeeperApproved: false,
             gatekeeperReason: verdict.reason,
             status: "rejected",
@@ -339,6 +345,7 @@ export function BeliefAgent({
             question: name,
             creator: burnerPublicKey.toBase58(),
             durationSecs,
+            imageUrl: createImageUrl ?? undefined,
             gatekeeperApproved: verdict.approved,
             gatekeeperReason: verdict.reason,
             status: "live",
@@ -708,6 +715,11 @@ export function BeliefAgent({
             <p className="text-xs text-muted-foreground">
               Starts at 50% YES · 50 mUSDC liquidity, funded from your test wallet.
             </p>
+            <MarketImageField
+              value={createImageUrl}
+              onChange={setCreateImageUrl}
+              disabled={createSig !== null}
+            />
             {createError ? <p className="text-sm text-destructive">{createError}</p> : null}
             {gateChecking ? (
               <p className="flex items-center gap-1.5 text-sm text-muted-foreground">

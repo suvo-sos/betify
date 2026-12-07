@@ -12,6 +12,7 @@ interface RecentRow {
   run_trace: string | null;
   bettors: number | null;
   total_volume_usdc: number | null;
+  image_url: string | null;
 }
 
 /**
@@ -52,6 +53,7 @@ export async function GET(req: Request) {
           .prepare(
             `SELECT m.market_id, m.question, m.creator, m.expires_at,
                     m.resolved, m.verdict, m.resolved_at, m.run_trace,
+                    m.image_url,
                     COALESCE(s.bettors, 0) AS bettors,
                     COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
              FROM prediction_markets m
@@ -66,6 +68,7 @@ export async function GET(req: Request) {
           .prepare(
             `SELECT m.market_id, m.question, m.creator, m.expires_at,
                     m.resolved, m.verdict, m.resolved_at, m.run_trace,
+                    m.image_url,
                     COALESCE(s.bettors, 0) AS bettors,
                     COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
              FROM prediction_markets m
@@ -87,6 +90,7 @@ export async function GET(req: Request) {
       runTrace: r.run_trace,
       bettors: r.bettors ?? 0,
       totalVolumeUsdc: r.total_volume_usdc ?? 0,
+      imageUrl: r.image_url ?? null,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

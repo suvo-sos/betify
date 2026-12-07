@@ -8,6 +8,7 @@ interface ExpiredRow {
   expires_at: number;
   resolution_criteria: string | null;
   resolution_source: string | null;
+  image_url: string | null;
 }
 
 /**
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
   try {
     const res = await db
       .prepare(
-        `SELECT market_id, question, creator, expires_at, resolution_criteria, resolution_source
+        `SELECT market_id, question, creator, expires_at, resolution_criteria, resolution_source, image_url
          FROM prediction_markets
          WHERE creator = ? AND resolved = 0 AND status = 'live' AND expires_at <= ?
          ORDER BY expires_at ASC`,
@@ -50,6 +51,7 @@ export async function GET(req: Request) {
       expiresAt: r.expires_at,
       criteria: r.resolution_criteria ?? undefined,
       source: r.resolution_source ?? undefined,
+      imageUrl: r.image_url ?? null,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

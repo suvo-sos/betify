@@ -34,7 +34,8 @@ import {
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
-import { MarketLogo } from "@/components/market-logo";
+import { MarketBanner } from "@/components/market-banner";
+import { MarketImageField } from "@/components/market-image-field";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import { useWallet } from "@solana/wallet-adapter-react";
 import {
@@ -107,6 +108,7 @@ interface UpcomingRow {
   expiresAt: number;
   resolutionCriteria: string | null;
   resolutionSource: string | null;
+  imageUrl: string | null;
 }
 
 /** ms → "YYYY-MM-DDTHH:MM:SS" in LOCAL time, for datetime-local inputs. */
@@ -134,6 +136,7 @@ interface RecentEndedRow {
   runTrace: string | null;
   bettors?: number;
   totalVolumeUsdc?: number;
+  imageUrl?: string | null;
 }
 
 /** One row from GET /api/payouts — a winner's payout for a market. */
@@ -270,6 +273,9 @@ export function PredictionMarkets({
   const [endAt, setEndAt] = useState("");
   const [resolutionCriteria, setResolutionCriteria] = useState("");
   const [resolutionSource, setResolutionSource] = useState("");
+  // Cover image for the new market (Cloudinary upload or pasted link),
+  // optional. Sent with the record POST when the market is listed.
+  const [createImageUrl, setCreateImageUrl] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   // Verifier: the agent run (steps shown live under the dialog) and
   // its verdict. True while it is checking.
@@ -357,6 +363,35 @@ export function PredictionMarkets({
   // and after any verify or open.
   const [upcoming, setUpcoming] = useState<UpcomingRow[]>([]);
 
+  // Cover images for live on-chain markets (PDA → image URL from D1).
+  // The live list is driven by the chain, so D1 images are merged in
+  // via GET /api/markets/images — fetched once per PDA, never on the
+  // 20s poll. A market with no image is simply absent here and the
+  // card falls back to the coin logo.
+  const [liveImages, setLiveImages] = useState<Map<string, string>>(new Map());
+  const liveImagesFetchedRef = useRef<Set<string>>(new Set());
+  const loadLiveImages = useCallback(async (pdas: string[]) => {
+    const fresh = pdas.filter((p) => !liveImagesFetchedRef.current.has(p));
+    if (fresh.length === 0) return;
+    fresh.forEach((p) => liveImagesFetchedRef.current.add(p));
+    try {
+      const res = await fetch(
+        `/api/markets/images?pdas=${fresh.map(encodeURIComponent).join(",")}`,
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { images?: Record<string, string> };
+      const found = data.images ?? {};
+      if (Object.keys(found).length === 0) return;
+      setLiveImages((prev) => {
+        const next = new Map(prev);
+        for (const [pda, url] of Object.entries(found)) next.set(pda, url);
+        return next;
+      });
+    } catch {
+      // Images are decoration — a failed lookup never blocks the list.
+    }
+  }, []);
+
   // Seen markets: every live market this user has watched, remembered
   // in localStorage so it can appear in "Recently ended" once it
   // expires — D1 only holds markets this burner created, so without
@@ -425,6 +460,8 @@ export function PredictionMarkets({
         ]);
         setMarkets(live);
         setResolved(res);
+        // Cover images for the displayed live markets (once per PDA).
+        void loadLiveImages(live.map((m) => m.pda.toBase58()));
         // Keep the displayed list for the next cold load (best-effort).
         void saveMarketSnapshot(client, live, res);
         // Remember what was seen, so expired markets can show up in
@@ -460,7 +497,7 @@ export function PredictionMarkets({
         setRefreshing(false);
       }
     },
-    [burnerPublicKey],
+    [burnerPublicKey, loadLiveImages],
   );
 
   // Light poll: re-read just the displayed markets in ONE batched call
@@ -854,6 +891,7 @@ export function PredictionMarkets({
               expiresAt: endMs,
               resolutionCriteria: criteria,
               resolutionSource: source,
+              imageUrl: createImageUrl ?? undefined,
               verifierApproved: false,
               verifierReason: result.reason,
               status: "rejected",
@@ -905,6 +943,7 @@ export function PredictionMarkets({
           expiresAt: endMs,
           resolutionCriteria: criteria,
           resolutionSource: source,
+          imageUrl: createImageUrl ?? undefined,
           verifierApproved: true,
           verifierReason: verifyResult.reason,
           status: "upcoming",
@@ -930,6 +969,7 @@ export function PredictionMarkets({
     const start = Date.now() + 5 * 60 * 1000;
     const end = start + 24 * 60 * 60 * 1000;
     setEndAt(toLocalInput(end));
+    setCreateImageUrl(null);
     setVerifySteps([]);
     setVerifyResult(null);
     setVerifyListed(false);
@@ -1763,28 +1803,30 @@ export function PredictionMarkets({
                 {filteredMarkets.map((m) => {
                   const yesPct = Math.round(m.state.price * 100);
                   const noPct = 100 - yesPct;
+                  const pda = m.pda.toBase58();
+                  const creator = m.account.authority.toBase58();
                   return (
                     <Card
-                      key={m.pda.toBase58()}
-                      id={`market-${m.pda.toBase58()}`}
-                      className="rounded-2xl border-border/60 py-0 shadow-sm transition-shadow hover:shadow-md"
+                      key={pda}
+                      id={`market-${pda}`}
+                      className="overflow-hidden rounded-2xl border-border/60 py-0 shadow-sm transition-shadow hover:shadow-md"
                     >
-                      <CardContent className="flex gap-0 p-0">
-                        <MarketLogo
-                          question={m.name}
-                          stretch
-                          className="rounded-l-2xl object-cover"
-                        />
-                        <div className="min-w-0 flex-1 px-3.5 py-3">
-                          <div className="mb-1.5 flex items-start justify-between gap-2">
-                            <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-                              {m.name}
-                            </span>
-                            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
-                              <HugeIcon icon={Clock01Icon} size={12} />
-                              {liveTimeLeft(m, nowMs)}
-                            </span>
-                          </div>
+                      {/* Cover image when the market has one (from D1),
+                          else the coin logo for the question. */}
+                      <MarketBanner
+                        imageUrl={liveImages.get(pda) ?? null}
+                        question={m.name}
+                      />
+                      <CardContent className="px-3.5 pb-3.5 pt-3">
+                        <div className="mb-1.5 flex items-start justify-between gap-2">
+                          <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
+                            {m.name}
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                            <HugeIcon icon={Clock01Icon} size={12} />
+                            {liveTimeLeft(m, nowMs)}
+                          </span>
+                        </div>
                           {/* YES / NO as one joined group (same shape as
                               the Live / Upcoming tabs). Tapping a side
                               opens the trade dialog on that side. */}
@@ -1810,6 +1852,14 @@ export function PredictionMarkets({
                               <span className="font-bold tabular-nums">{noPct}%</span>
                             </Button>
                           </ButtonGroup>
+                          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            <span className="whitespace-nowrap tabular-nums">
+                              ~{formatUsdcRaw(m.state.x + m.state.y)} mUSDC liquidity
+                            </span>
+                            <span className="whitespace-nowrap">
+                              By {creator.slice(0, 4)}…{creator.slice(-4)}
+                            </span>
+                          </div>
                           <div className="flex gap-2">
                             <Button
                               type="button"
@@ -1820,7 +1870,6 @@ export function PredictionMarkets({
                               <HugeIcon icon={ShoppingCart01Icon} size={13} />
                             </Button>
                           </div>
-                        </div>
                       </CardContent>
                     </Card>
                   );
@@ -1849,8 +1898,9 @@ export function PredictionMarkets({
               const startsInSecs = Math.max(0, Math.floor((startMs - nowMs) / 1000));
               const canOpen = startMs <= nowMs;
               return (
-                <Card key={row.marketId} className="py-0">
-                  <CardContent className="px-4 py-3.5">
+                <Card key={row.marketId} className="overflow-hidden py-0">
+                  <MarketBanner imageUrl={row.imageUrl} question={row.question} />
+                  <CardContent className="px-4 pb-3.5 pt-3">
                     <div className="mb-1.5 flex items-start justify-between gap-2">
                       <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
                         {row.question}
@@ -1866,6 +1916,9 @@ export function PredictionMarkets({
                       </span>
                       <span>Starts {new Date(startMs).toLocaleString()}</span>
                       <span>Ends {new Date(row.expiresAt).toLocaleString()}</span>
+                      <span>
+                        By {row.creator.slice(0, 4)}…{row.creator.slice(-4)}
+                      </span>
                     </div>
                     {row.resolutionSource ? (
                       <p className="mb-2 truncate text-xs text-muted-foreground">
@@ -1932,8 +1985,11 @@ export function PredictionMarkets({
                     stepsToShow !== null &&
                     stepsToShow.length > 0;
                   return (
-                    <Card key={pda} className="py-0">
-                      <CardContent className="px-4 py-3.5">
+                    <Card key={pda} className="overflow-hidden py-0">
+                      {row.imageUrl ? (
+                        <MarketBanner imageUrl={row.imageUrl} question={row.question} />
+                      ) : null}
+                      <CardContent className={row.imageUrl ? "px-4 pb-3.5 pt-3" : "px-4 py-3.5"}>
                         <div className="mb-1.5 flex items-start justify-between gap-2">
                           <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
                             {row.question}
@@ -2688,6 +2744,11 @@ export function PredictionMarkets({
                   maxLength={200}
                 />
               </div>
+              <MarketImageField
+                value={createImageUrl}
+                onChange={setCreateImageUrl}
+                disabled={verifyListed}
+              />
               {createError ? (
                 <p className="text-sm text-destructive">{createError}</p>
               ) : null}

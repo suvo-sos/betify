@@ -14,6 +14,7 @@ interface MarketRow {
   gatekeeper_approved: number | null;
   gatekeeper_reason: string | null;
   status: string | null;
+  image_url: string | null;
 }
 
 interface StatsRow {
@@ -76,7 +77,7 @@ export async function GET(req: Request) {
       .prepare(
         `SELECT market_id, question, creator, created_at, expires_at,
                 resolved, verdict, resolved_at, run_trace,
-                gatekeeper_approved, gatekeeper_reason, status
+                gatekeeper_approved, gatekeeper_reason, status, image_url
          FROM prediction_markets
          WHERE market_id = ?`,
       )
@@ -129,6 +130,7 @@ export async function GET(req: Request) {
           market.gatekeeper_approved === null ? null : market.gatekeeper_approved === 1,
         gatekeeperReason: market.gatekeeper_reason,
         status: market.status ?? "live",
+        imageUrl: market.image_url ?? null,
       },
       stats: stats
         ? {

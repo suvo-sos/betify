@@ -359,7 +359,7 @@ async function runTick(env: Env): Promise<void> {
     const res = await env.DB.prepare(
       `SELECT market_id, question, creator, expires_at, resolution_criteria, resolution_source
        FROM prediction_markets
-       WHERE resolved = 0 AND status = 'live' AND expires_at <= ?
+       WHERE resolved = 0 AND status IN ('live', 'upcoming') AND expires_at <= ?
        ORDER BY expires_at ASC
        LIMIT ?`,
     )

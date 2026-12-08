@@ -36,11 +36,11 @@ export async function GET(req: Request) {
         `SELECT market_id, question, creator, created_at, start_time,
                 expires_at, resolution_criteria, resolution_source, image_url
          FROM prediction_markets
-         WHERE status = 'upcoming'
+         WHERE status = 'upcoming' AND resolved = 0 AND expires_at > ?
          ORDER BY start_time ASC
          LIMIT ?`,
       )
-      .bind(limit)
+      .bind(Date.now(), limit)
       .all<UpcomingRow>();
     const markets = (res.results ?? []).map((r) => ({
       marketId: r.market_id,

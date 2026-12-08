@@ -12,14 +12,14 @@ interface ExpiredRow {
 }
 
 /**
- * GET /api/markets/expired?creator=<address> — LIVE markets this creator made
+ * GET /api/markets/expired?creator=<address> — markets this creator made
  * that have expired but are not yet marked resolved in D1, soonest-expiring
- * first. The status filter matters: 'upcoming' rows (synthetic ids, never
- * on-chain) and 'rejected' rows must never reach the auto-resolver — their
- * ids are not PDAs, so the resolver would mark them cancelled and they
- * would then leak into "Recently ended" as ghost ended markets. The
- * auto-resolver runs on these on page load, so a market that ended before
- * the page opened is still settled. Returns
+ * first. Covers 'live' and 'upcoming' rows: an Upcoming market has no
+ * on-chain PDA to settle, but its paper bets still need the agent's
+ * verdict, so it is resolved the same way and lands in "Recently ended".
+ * 'rejected' rows must never reach the auto-resolver. The auto-resolver
+ * runs on these on page load, so a market that ended before the page
+ * opened is still settled. Returns
  * { markets: [{ marketId, question, creator, expiresAt, criteria, source }] }
  * — criteria/source are the stored resolution data (may be null for
  * markets created before those fields existed); the resolver judges
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
       .prepare(
         `SELECT market_id, question, creator, expires_at, resolution_criteria, resolution_source, image_url
          FROM prediction_markets
-         WHERE creator = ? AND resolved = 0 AND status = 'live' AND expires_at <= ?
+         WHERE creator = ? AND resolved = 0 AND status IN ('live', 'upcoming') AND expires_at <= ?
          ORDER BY expires_at ASC`,
       )
       .bind(creator, Date.now())

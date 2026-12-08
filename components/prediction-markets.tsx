@@ -501,6 +501,12 @@ export function PredictionMarkets({
 
   const signerPublicKey = signer.publicKey;
   const signerClient = signer.client;
+  // Whether the viewer created the market open in the dialog — only
+  // the creator can open it on-chain; anyone can place a paper bet.
+  const openIsOwn =
+    openRow !== null &&
+    signerPublicKey !== null &&
+    openRow.creator === signerPublicKey.toBase58();
   const [query, setQuery] = useState("");
 
   // Which list the tab group shows. Only the selected tab's list
@@ -2066,7 +2072,21 @@ export function PredictionMarkets({
                             ? "Open market"
                             : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
                         </Button>
-                      ) : null}
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="h-7 self-start rounded-full px-3 text-[11px]"
+                          onClick={() => {
+                            setOpenRow(row);
+                            setOpenError(null);
+                            setOpenSig(null);
+                          }}
+                        >
+                          Paper bet
+                        </Button>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -3084,10 +3104,12 @@ export function PredictionMarkets({
         >
           <DialogContent className="max-w-sm">
             <DialogHeader>
-              <DialogTitle>Open market</DialogTitle>
+              <DialogTitle>{openIsOwn ? "Open market" : "Paper bet"}</DialogTitle>
               <DialogDescription>{openRow?.question}</DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-3">
+              {openIsOwn ? (
+                <>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">
@@ -3156,6 +3178,8 @@ export function PredictionMarkets({
                       ? "Open market — needs SOL"
                       : "Open market"}
               </Button>
+                </>
+              ) : null}
 
               {/* Paper bet — bet on this market before it opens
                   on-chain. No SOL needed, even odds (50%), and the

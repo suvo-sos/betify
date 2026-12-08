@@ -58,7 +58,7 @@ export async function GET(req: Request) {
                     COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
              FROM prediction_markets m
              LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
-             WHERE m.expires_at <= ? AND m.status = 'live'
+             WHERE m.expires_at <= ? AND m.status IN ('live', 'upcoming')
              ORDER BY m.expires_at DESC
              LIMIT ?`,
           )
@@ -73,7 +73,7 @@ export async function GET(req: Request) {
                     COALESCE(s.total_volume_usdc, 0) AS total_volume_usdc
              FROM prediction_markets m
              LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
-             WHERE m.creator = ? AND m.expires_at <= ? AND m.status = 'live'
+             WHERE m.creator = ? AND m.expires_at <= ? AND m.status IN ('live', 'upcoming')
              ORDER BY m.expires_at DESC
              LIMIT ?`,
           )

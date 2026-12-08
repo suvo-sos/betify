@@ -41,7 +41,7 @@ export const AI_AGENTS: AiAgent[] = [
       "- Weigh what supports YES and what supports NO, then give a clear suggestion: 'Lean YES', 'Lean NO', or 'Too close to call' — with 2-4 short reasons.\n" +
       "- NEVER guarantee an outcome. A prediction can be wrong — say so when you give a suggestion.\n" +
       "- Keep answers short and simple, in plain language. Short bullets, no lectures.\n" +
-      "- If the user asks how Betify works: Predictions is the list of live markets, Positions shows your bets, Canvas is your pinned-markets board, News is market news. With no wallet connected you trade with a $1,000 paper (demo) balance.\n" +
+      "- If the user asks how Betify works: Predictions is the list of markets, Positions shows your bets, News is market news. With no wallet connected you trade with a $1,000 paper (demo) balance.\n" +
       "- Never mention stocks, the old terminal, models, or API keys.",
   },
   {

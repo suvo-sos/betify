@@ -79,12 +79,16 @@ export async function POST(req: Request) {
     typeof body.verifierReason === "string" && body.verifierReason.trim()
       ? body.verifierReason.trim().slice(0, 500)
       : null;
-  const status =
-    body.status === "rejected"
-      ? "rejected"
-      : body.status === "upcoming"
-        ? "upcoming"
-        : "live";
+  // Status is derived from the verifier, never trusted from the client:
+  // POST only ever creates an Upcoming (approved) or Rejected row.
+  // A 'live' row only comes from the PATCH flip after a real on-chain
+  // open, so a client can never inject a fake live market here.
+  const status = verifierApproved === 0 ? "rejected" : "upcoming";
+  // pm-AMM market names cap at 64 chars; the client enforces it too,
+  // but the server is the backstop.
+  if (question.length > 64) {
+    return NextResponse.json({ ok: false, error: "Question too long (max 64 chars)" }, { status: 400 });
+  }
   const startAt =
     Number.isFinite(body.startAt) && (body.startAt as number) > 0
       ? (body.startAt as number)

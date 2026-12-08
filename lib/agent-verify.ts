@@ -87,6 +87,8 @@ export function buildVerifyPrompt(
     `Starts: ${new Date(market.startAtMs).toUTCString()}`,
     `Ends: ${new Date(market.endAtMs).toUTCString()}`,
     `Right now: ${opts.nowUtc}`,
+    ``,
+    `The Ends date above is the market's real end time and decides the winner. The timeframe check passes ONLY when the question's own date matches it — if the question names a different date, that check FAILS, because the market would end before or after the date the question asks about.`,
     "",
     `Router: ${opts.routeLine}`,
     "",

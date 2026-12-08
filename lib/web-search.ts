@@ -43,7 +43,7 @@ function pick(obj: Record<string, unknown>, keys: string[]): string {
 async function firecrawl(query: string, limit: number, key: string): Promise<WebSearchResult[]> {
   const { signal, clear } = withTimeout(8000);
   try {
-    const res = await fetch("https://api.firecrawl.dev/v1/search", {
+    const res = await fetch("https://api.firecrawl.dev/v2/search", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ query, limit }),

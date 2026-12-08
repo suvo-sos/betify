@@ -123,26 +123,26 @@ export function VerifyRun({
           </section>
         ) : null}
 
-        <section className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <SectionLabel>Checks</SectionLabel>
-            <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
-              {passedCount}/{VERIFY_CHECKS.length}
-            </span>
-          </div>
-          <ItemGroup className="gap-1">
-            {(reported.length > 0
-              ? reported.map((s) => parseCheck(s))
-              : VERIFY_CHECKS.map((c) => ({
-                  name: c.name,
-                  reason: c.meaning,
-                  state: "pending" as const,
-                }))
-            ).map((row) => (
-              <CheckRow key={row.name} {...row} />
-            ))}
-          </ItemGroup>
-        </section>
+        {reported.length > 0 ? (
+          <section className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <SectionLabel>Checks</SectionLabel>
+              <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
+                {passedCount}/{VERIFY_CHECKS.length}
+              </span>
+            </div>
+            <ItemGroup className="gap-1">
+              {reported.map((s) => parseCheck(s)).map((row) => (
+                <CheckRow key={row.name} {...row} />
+              ))}
+            </ItemGroup>
+          </section>
+        ) : running ? (
+          <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+            <Spinner className="size-3.5" />
+            Working through the five checks…
+          </p>
+        ) : null}
 
         {!running && !verdict && researchCount === 0 && reported.length === 0 ? (
           <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
@@ -338,7 +338,7 @@ function ResultRow({ step }: { step: ResolverStep }) {
   );
 }
 
-type CheckState = "pass" | "fail" | "skip" | "pending";
+type CheckState = "pass" | "fail" | "skip";
 
 type CheckRowProps = {
   name: string;
@@ -360,50 +360,25 @@ function parseCheck(step: ResolverStep): CheckRowProps {
 
 function CheckRow({ name, reason, state }: CheckRowProps) {
   return (
-    <Item
-      variant={state === "pending" ? "default" : "muted"}
-      size="sm"
-      className="gap-2.5 rounded-md px-2.5 py-1.5"
-    >
+    <Item variant="muted" size="sm" className="gap-2.5 rounded-md px-2.5 py-1.5">
       <ItemMedia>
         {state === "pass" ? (
           <CheckCircle2Icon className="size-4 text-emerald-600 dark:text-emerald-400" />
         ) : state === "fail" ? (
           <XCircleIcon className="size-4 text-destructive" />
-        ) : state === "skip" ? (
-          <MinusIcon className="size-4 text-muted-foreground" />
         ) : (
-          <span className="flex size-4 items-center justify-center">
-            <span className="size-1.5 rounded-full bg-muted-foreground/40" />
-          </span>
+          <MinusIcon className="size-4 text-muted-foreground" />
         )}
       </ItemMedia>
       <ItemContent className="gap-0.5">
-        <ItemTitle
-          className={cn(
-            "text-[13px] leading-tight",
-            state === "pending" && "font-normal text-muted-foreground",
-          )}
-        >
-          {name}
-        </ItemTitle>
+        <ItemTitle className="text-[13px] leading-tight">{name}</ItemTitle>
         {reason ? (
           <ItemDescription className="text-[11px] leading-snug">{reason}</ItemDescription>
         ) : null}
       </ItemContent>
       <ItemActions>
-        <Pill
-          tone={
-            state === "pass"
-              ? "green"
-              : state === "fail"
-                ? "red"
-                : state === "skip"
-                  ? "muted"
-                  : "muted"
-          }
-        >
-          {state === "pass" ? "Pass" : state === "fail" ? "Fail" : state === "skip" ? "N/A" : "—"}
+        <Pill tone={state === "pass" ? "green" : state === "fail" ? "red" : "muted"}>
+          {state === "pass" ? "Pass" : state === "fail" ? "Fail" : "N/A"}
         </Pill>
       </ItemActions>
     </Item>

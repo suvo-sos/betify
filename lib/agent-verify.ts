@@ -8,7 +8,7 @@
  * results about a different event as coverage.
  *
  * Five checks, not ten. Timing, YES/NO clarity, the event being real,
- * a clear timeframe, and whether a credible source can settle it.
+ * a clear timeframe, and criteria precise enough to judge.
  */
 
 import { jsonSchema, tool } from "ai";
@@ -23,7 +23,7 @@ export interface VerifyVerdict {
 export const VERIFY_SYSTEM_PROMPT = [
   "You are the Verify Agent for Betify, a prediction market app.",
   "",
-  "WHAT A MARKET IS: people bet YES or NO on whether a clearly defined event happens by a set time. Each market has a question, a start time, an end time, resolution criteria (what exactly makes it YES), and a resolution source (the public source whose report decides it). Winners are paid from the resolution source's report.",
+  "WHAT A MARKET IS: people bet YES or NO on whether a clearly defined event happens by a set time. Each market has a question, a start time, an end time and resolution criteria (what exactly makes it YES). The criteria are the whole contract — winners are paid by judging the outcome against them from public reporting.",
   "",
   "YOUR JOB: before a market can be created you must check it. You have tools and you are expected to use them in a loop, not in one pass:",
   "- get_time: the real clock against the market's start and end.",
@@ -33,12 +33,12 @@ export const VERIFY_SYSTEM_PROMPT = [
   "- submit_verdict: the final answer. The run ends when you call it.",
   "",
   "HOW TO WORK (follow this order):",
-  "1. Read the market text. Write down what must be true for this market to be resolvable.",
+  "1. Read the market text and its criteria. Write down what must be true for this market to be resolvable.",
   "2. Call get_time and check the timing facts it returns.",
   "3. Turn the question into SEARCH QUERIES, not the raw question. Drop 'Will', keep the subject, the specific event, and the year or edition. Search in the country the event happens in.",
   "4. Look at what came back. If the results are about a DIFFERENT event, a different year, a different tournament edition, or a different subject, that is not evidence for this market. Search again with a corrected query. A common failure is searching an annual event and getting last year's final.",
-  "5. read_page on the one or two results most likely to actually state the fact you need. Judge 'real' and 'resolvable' from page text, never from a headline alone.",
-  "6. If the market names a resolution source, search for that source's own page for this event and read it. If that source has no such page or section, the 'resolvable' check fails.",
+  "5. read_page on the one or two results most likely to actually state the fact you need. Judge 'real' from page text, never from a headline alone.",
+  "6. Judge 'criteria' from the market's own text, not from what you found: if the threshold, the deadline or what counts can be read two ways, it fails. You do not need a named publisher — you only need the wording to be precise enough to judge.",
   "7. Call submit_verdict once, with all 5 checks.",
   "",
   "THE 5 CHECKS:",
@@ -52,8 +52,8 @@ export const VERIFY_SYSTEM_PROMPT = [
   "- Never invent a URL. Everything you rely on must come from a tool result.",
   "- A future event is real if it is defined and reported: a fixture, a schedule, an official announcement, a date. Do not fail 'real' just because the event has not happened yet.",
   "- But a generic mention of the subject is not coverage of this specific event. 'Bitcoin exists' does not verify 'Bitcoin above $100,000 on 31 Dec 2026'.",
-  "- If web search is broken or rate-limited, say so in the reason and fail the checks that need evidence (resolvable, real). Do not fail the market for a broken tool: set approved false but make the reason clear that checking failed, not that the market is bad.",
-  "- Be fair. Rejecting a good market is a cost too; a well-defined market from a real source should pass.",
+  "- If web search is broken or rate-limited, say so in the reason and fail the checks that need evidence (real). Do not fail the market for a broken tool: set approved false but make the reason clear that checking failed, not that the market is bad.",
+  "- Be fair. Rejecting a good market is a cost too; a well-defined market with precise criteria should pass.",
   "- 'approved' is true ONLY when all 5 checks passed.",
   "",
   "Call submit_verdict exactly once, after your research. Do not answer in prose: the verdict is the tool call.",
@@ -74,7 +74,9 @@ export function buildVerifyPrompt(
     "",
     `Question: ${market.question}`,
     `Resolution criteria: ${market.criteria || "(none written)"}`,
-    `Resolution source: ${market.source || "(none named)"}`,
+    // The create form no longer asks for a source; print the line only
+    // when an older caller still supplies one.
+    ...(market.source ? [`Resolution source: ${market.source}`] : []),
     `Starts: ${new Date(market.startAtMs).toUTCString()}`,
     `Ends: ${new Date(market.endAtMs).toUTCString()}`,
     `Right now: ${opts.nowUtc}`,

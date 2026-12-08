@@ -29,13 +29,13 @@ import {
 } from "@/components/ui/tooltip";
 import {
   ActivityIcon,
+  ArrowLeft01Icon,
   Calendar03Icon,
   CheckListIcon,
   CheckmarkCircle02Icon,
   CheckmarkSquare03Icon,
   Clock01Icon,
   HelpCircleIcon,
-  Link01Icon,
   PlayIcon,
   PlusSignIcon,
   RefreshIcon,
@@ -293,7 +293,6 @@ export function PredictionMarkets({
   const [question, setQuestion] = useState("");
   const [endAt, setEndAt] = useState("");
   const [resolutionCriteria, setResolutionCriteria] = useState("");
-  const [resolutionSource, setResolutionSource] = useState("");
   // Cover image for the new market (Cloudinary upload or pasted link),
   // optional. Sent with the record POST when the market is listed.
   const [createImageUrl, setCreateImageUrl] = useState<string | null>(null);
@@ -329,6 +328,16 @@ export function PredictionMarkets({
     verifyResult !== null &&
     !verifyListed &&
     (Boolean(verifyResult.error) || !verifyResult.approved);
+  // Rejected (the agent judged the market, and said no): the footer
+  // button turns into "Try again" and walks the user back to step 1 so
+  // they can fix the question/criteria/source and verify again. A run
+  // that could not complete (error) is not a rejection — that one
+  // re-runs Verify in place instead.
+  const verifyRejected =
+    verifyResult !== null &&
+    !verifyResult.approved &&
+    !verifyResult.error &&
+    !verifyListed;
 
   // Open dialog — an approved Upcoming market, opened on-chain by its
   // creator at/after the start time. Price + liquidity are on-chain
@@ -857,7 +866,6 @@ export function PredictionMarkets({
   function draftProblem(): { field: string; message: string } | null {
     const name = question.trim();
     const criteria = resolutionCriteria.trim();
-    const source = resolutionSource.trim();
     const startMs = Date.now() + 5 * 60 * 1000;
     const endMs = parseLocalInput(endAt);
     if (!name || name.length > 64) {
@@ -882,12 +890,6 @@ export function PredictionMarkets({
       return {
         field: "market-criteria",
         message: "Fill in the resolution criteria: what exactly makes this YES?",
-      };
-    }
-    if (!source) {
-      return {
-        field: "market-source",
-        message: "Fill in the resolution source: who decides the outcome?",
       };
     }
     return null;
@@ -927,7 +929,9 @@ export function PredictionMarkets({
   async function verifyMarket() {
     const name = question.trim();
     const criteria = resolutionCriteria.trim();
-    const source = resolutionSource.trim();
+    // No source field any more: the Verify agent works out which public
+    // sources cover the event from its own research.
+    const source = "";
     // Start is fixed by rule: exactly 5 minutes after creation — the
     // user never picks it and cannot backdate it.
     const startMs = Date.now() + 5 * 60 * 1000;
@@ -1009,7 +1013,7 @@ export function PredictionMarkets({
     if (!verifyResult?.approved || verifyListed || createBusy) return;
     const name = question.trim();
     const criteria = resolutionCriteria.trim();
-    const source = resolutionSource.trim();
+    const source = "";
     // Same fixed start as the verify step (recomputed at click time).
     const startMs = Date.now() + 5 * 60 * 1000;
     const endMs = parseLocalInput(endAt);
@@ -2795,7 +2799,7 @@ export function PredictionMarkets({
 
             <ScrollArea className="min-h-0 pr-2">
               {createTab === "form" ? (
-                <div className="flex min-w-0 flex-col gap-3">
+                <div className="flex min-w-0 flex-col gap-8">
                   {formError ? (
                     <Alert
                       variant="destructive"
@@ -2807,7 +2811,7 @@ export function PredictionMarkets({
                       </AlertDescription>
                     </Alert>
                   ) : null}
-                  <div className="grid gap-1.5">
+                  <div className="grid gap-3">
                     <Label
                       htmlFor="market-question"
                       className="text-sm font-medium text-foreground"
@@ -2835,7 +2839,7 @@ export function PredictionMarkets({
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-3">
                       <Label className="text-sm font-medium text-foreground">
                         <HugeIcon icon={PlayIcon} size={15} />
                         Starts
@@ -2844,7 +2848,7 @@ export function PredictionMarkets({
                         In 5 minutes
                       </div>
                     </div>
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-3">
                       <Label
                         htmlFor="market-ends"
                         className="text-sm font-medium text-foreground"
@@ -2870,7 +2874,7 @@ export function PredictionMarkets({
                     </div>
                   </div>
 
-                  <div className="grid gap-1.5">
+                  <div className="grid gap-3">
                     <Label
                       htmlFor="market-criteria"
                       className="text-sm font-medium text-foreground"
@@ -2893,31 +2897,6 @@ export function PredictionMarkets({
                       placeholder="What exactly makes this YES? e.g. The Fed announces a rate increase on Dec 9, 2026."
                       maxLength={500}
                       rows={3}
-                    />
-                  </div>
-
-                  <div className="grid gap-1.5">
-                    <Label
-                      htmlFor="market-source"
-                      className="text-sm font-medium text-foreground"
-                    >
-                      <HugeIcon icon={Link01Icon} size={15} />
-                      Resolution source
-                    </Label>
-                    <Input
-                      id="market-source"
-                      className="text-foreground placeholder:text-muted-foreground/60"
-                      aria-invalid={invalidField === "market-source"}
-                      value={resolutionSource}
-                      onChange={(e) => {
-                        setResolutionSource(e.target.value);
-                        setFormError(null);
-                        setInvalidField(null);
-                        setVerifyResult(null);
-                        setVerifyListed(false);
-                      }}
-                      placeholder="e.g. reuters.com or federalreserve.gov"
-                      maxLength={200}
                     />
                   </div>
 
@@ -2982,15 +2961,23 @@ export function PredictionMarkets({
                 disabled={
                   createTab === "form"
                     ? !burnerPublicKey || verifyBusy
-                    : !burnerPublicKey || verifyBusy || createBusy || verifyListed
+                    : verifyBusy ||
+                      createBusy ||
+                      verifyListed ||
+                      (!verifyRejected && !burnerPublicKey)
                 }
                 onClick={() => {
                   if (createTab === "form") {
                     startVerify();
                     return;
                   }
-                  if (verifyResult?.approved && !verifyListed) {
+                  if (verifyListed) return;
+                  if (verifyResult?.approved) {
                     void createVerifiedMarket();
+                    return;
+                  }
+                  if (verifyRejected) {
+                    setCreateTab("form");
                     return;
                   }
                   void verifyMarket();
@@ -3006,6 +2993,8 @@ export function PredictionMarkets({
                   "Listed"
                 ) : verifyResult?.approved ? (
                   "Create market"
+                ) : verifyRejected ? (
+                  "Try again"
                 ) : !burnerPublicKey ? (
                   "Wallet…"
                 ) : (
@@ -3015,6 +3004,8 @@ export function PredictionMarkets({
                   <Loader2Icon className="size-3.5 animate-spin" />
                 ) : verifyResult?.approved && !verifyListed && createTab === "verify" ? (
                   <HugeIcon icon={PlusSignIcon} size={13} />
+                ) : verifyRejected && createTab === "verify" ? (
+                  <HugeIcon icon={ArrowLeft01Icon} size={13} />
                 ) : (
                   <HugeIcon icon={CheckmarkSquare03Icon} size={13} />
                 )}

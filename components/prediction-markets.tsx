@@ -76,6 +76,7 @@ import { fetchMarkets, marketState, minOutput, quoteSwap } from "@/lib/pm-amm-he
 import { resolveMarketWithAI, type ResolverResult, type ResolverStep } from "@/lib/resolver";
 import { verifyMarketWithAI, type VerifyResult } from "@/lib/verifier-agent";
 import { ResolverRun } from "@/components/resolver-run";
+import { VerifyRun } from "@/components/verify-run";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 20_000; // public devnet RPC rate-limits: poll >= 15s
@@ -281,7 +282,7 @@ export function PredictionMarkets({
   // (to the second), resolution criteria + source. The start is NOT
   // picked by the user: every market starts exactly 5 minutes after
   // it is created, and runs at least 1 hour. The Verify button runs
-  // the Verifier agent's 10-step check; an approved market lists as
+  // the Verifier agent's 5-check review; an approved market lists as
   // Upcoming only when the user taps the Create Button. The on-chain
   // create (price + liquidity + SOL) happens later, at the Open step
   // in the Upcoming section.
@@ -915,7 +916,7 @@ export function PredictionMarkets({
   }
 
   /**
-   * Verify only: runs the Verifier agent's 10-step check on the
+   * Verify only: runs the Verifier agent's 5-check review on the
    * proposed market. Needs NO SOL — it is an AI check, never a chain
    * transaction. Approved → the dialog shows a Create Button; the
    * market is listed as Upcoming ONLY when the user taps it (see
@@ -1001,7 +1002,7 @@ export function PredictionMarkets({
   /**
    * Create the verified market: lists the approved market as
    * Upcoming in D1. Only reachable after the Verifier approved all
-   * 10 checks (the Create Button only renders then). The on-chain
+   * 5 checks (the Create Button only renders then). The on-chain
    * Open step at start time is unchanged.
    */
   async function createVerifiedMarket() {
@@ -2770,8 +2771,8 @@ export function PredictionMarkets({
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="max-w-64">
-                      Propose a YES/NO market. The Verify agent runs a 10-step
-                      check against the web. If every step passes, tap Create to
+                      Propose a YES/NO market. The Verify agent runs a 5-check
+                      review against the web. If every check passes, tap Create to
                       list it as Upcoming, then open it on-chain when it starts.
                     </TooltipContent>
                   </Tooltip>
@@ -2950,15 +2951,6 @@ export function PredictionMarkets({
                       </AlertDescription>
                     </Alert>
                   ) : null}
-                  {verifyResult && verifyResult.approved && !verifyListed ? (
-                    <Alert className="border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400">
-                      <AlertTitle>Approved</AlertTitle>
-                      <AlertDescription className="text-emerald-700/90 dark:text-emerald-400/90">
-                        All 10 checks passed. Tap Create market below to list it as
-                        Upcoming.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
                   {verifyListed ? (
                     <Alert className="border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400">
                       <AlertTitle>Listed as Upcoming</AlertTitle>
@@ -2967,16 +2959,7 @@ export function PredictionMarkets({
                       </AlertDescription>
                     </Alert>
                   ) : null}
-                  {verifySteps.length === 0 && !verifyBusy ? (
-                    <p className="text-sm text-muted-foreground">
-                      No checks yet. Tap Verify to run the 10-step check.
-                    </p>
-                  ) : null}
-                  <ResolverRun
-                    steps={verifySteps}
-                    running={verifyBusy}
-                    title="Verifier agent run"
-                  />
+                  <VerifyRun steps={verifySteps} running={verifyBusy} />
                 </div>
               )}
             </ScrollArea>

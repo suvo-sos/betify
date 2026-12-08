@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
  * response and its sources, the agent's reasoning) expand in place.
  *
  * The user sees the whole run: what the agent said, the tools it
- * called, the responses, the 10 checks and the final verdict — in the
+ * called, the responses, the checks and the final verdict — in the
  * order they happened, without a chat thread's vertical cost.
  */
 export function ResolverRun({

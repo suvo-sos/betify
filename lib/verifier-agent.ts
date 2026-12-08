@@ -29,7 +29,7 @@ export interface VerifyResult {
   approved: boolean;
   reason: string;
   sources: string[];
-  /** The 10 checks, in order. Present on a real verdict. */
+  /** The 5 checks, in order. Present on a real verdict. */
   checks?: VerifyCheck[];
   /**
    * Set when the agent FAILED to check the market (the run errored, the

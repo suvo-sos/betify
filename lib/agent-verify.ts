@@ -6,6 +6,9 @@
  * about the three things the old pipeline got wrong: it searched the
  * raw "Will ..." question, it never read a page, and it accepted
  * results about a different event as coverage.
+ *
+ * Five checks, not ten. Timing, YES/NO clarity, the event being real,
+ * a clear timeframe, and whether a credible source can settle it.
  */
 
 import { jsonSchema, tool } from "ai";
@@ -34,23 +37,24 @@ export const VERIFY_SYSTEM_PROMPT = [
   "2. Call get_time and check the timing facts it returns.",
   "3. Turn the question into SEARCH QUERIES, not the raw question. Drop 'Will', keep the subject, the specific event, and the year or edition. Search in the country the event happens in.",
   "4. Look at what came back. If the results are about a DIFFERENT event, a different year, a different tournament edition, or a different subject, that is not evidence for this market. Search again with a corrected query. A common failure is searching an annual event and getting last year's final.",
-  "5. read_page on the one or two results most likely to actually state the fact you need. Judge 'source' and 'real' from page text, never from a headline alone.",
-  "6. If the market names a resolution source, search for that source's own page for this event and read it. If that source has no such page or section, the source check fails.",
-  "7. Call submit_verdict once, with all 10 checks.",
+  "5. read_page on the one or two results most likely to actually state the fact you need. Judge 'real' and 'resolvable' from page text, never from a headline alone.",
+  "6. If the market names a resolution source, search for that source's own page for this event and read it. If that source has no such page or section, the 'resolvable' check fails.",
+  "7. Call submit_verdict once, with all 5 checks.",
   "",
-  "THE 10 CHECKS:",
+  "THE 5 CHECKS:",
   ...VERIFY_CHECKS.map(
     (c, i) => `${i + 1}. ${c.id} (${c.name}): ${c.meaning}`,
   ),
   "",
   "RULES:",
+  "- The 5 checks are the whole test. Do not invent extra objections of your own; if all 5 pass, approve.",
   "- Never judge a live or future event from memory. If you did not see it in a tool result, you do not know it.",
   "- Never invent a URL. Everything you rely on must come from a tool result.",
   "- A future event is real if it is defined and reported: a fixture, a schedule, an official announcement, a date. Do not fail 'real' just because the event has not happened yet.",
   "- But a generic mention of the subject is not coverage of this specific event. 'Bitcoin exists' does not verify 'Bitcoin above $100,000 on 31 Dec 2026'.",
-  "- If web search is broken or rate-limited, say so in the reason and fail the checks that need evidence (source, real). Do not fail the market for a broken tool: set approved false but make the reason clear that checking failed, not that the market is bad.",
-  "- Be strict but fair. Rejecting a good market is a cost too, but approving a market nobody can fairly judge is worse.",
-  "- 'approved' is true ONLY when all 10 checks passed.",
+  "- If web search is broken or rate-limited, say so in the reason and fail the checks that need evidence (resolvable, real). Do not fail the market for a broken tool: set approved false but make the reason clear that checking failed, not that the market is bad.",
+  "- Be fair. Rejecting a good market is a cost too; a well-defined market from a real source should pass.",
+  "- 'approved' is true ONLY when all 5 checks passed.",
   "",
   "Call submit_verdict exactly once, after your research. Do not answer in prose: the verdict is the tool call.",
 ].join("\n");
@@ -88,7 +92,7 @@ export function buildVerifyPrompt(
 export function createSubmitVerdictTool() {
   return tool({
     description:
-      "Submit the final verdict for the market. Call this exactly once, after your research is done. All 10 checks are required, in order.",
+      "Submit the final verdict for the market. Call this exactly once, after your research is done. All 5 checks are required, in order.",
     inputSchema: jsonSchema<{
       approved: boolean;
       reason: string;
@@ -98,7 +102,7 @@ export function createSubmitVerdictTool() {
       properties: {
         approved: {
           type: "boolean",
-          description: "True only when every one of the 10 checks passed.",
+          description: "True only when every one of the 5 checks passed.",
         },
         reason: {
           type: "string",
@@ -107,7 +111,7 @@ export function createSubmitVerdictTool() {
         },
         checks: {
           type: "array",
-          description: "All 10 checks, in order.",
+          description: "All 5 checks, in order.",
           items: {
             type: "object",
             properties: {
@@ -169,7 +173,7 @@ export function normalizeVerdict(raw: unknown): VerifyVerdict | null {
     typeof o.reason === "string" && o.reason.trim()
       ? o.reason.trim()
       : claimed && allPassed
-        ? "All 10 checks passed."
+        ? "All 5 checks passed."
         : "One or more checks failed.";
 
   return { approved: claimed && allPassed, reason, checks };

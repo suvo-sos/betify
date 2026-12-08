@@ -125,6 +125,13 @@ export default function MarketDetail({ marketId }: { marketId: string }) {
   const [data, setData] = useState<MarketDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [processOpen, setProcessOpen] = useState(false);
+  // The Resolver's run for this market, if it has been resolved.
+  // useMemo must sit above the early returns: hooks run in the same
+  // order on every render, or React throws (#310).
+  const resolverRun = useMemo(
+    () => parseResolverRun(data?.market.runTrace ?? null),
+    [data?.market.runTrace],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -168,8 +175,6 @@ export default function MarketDetail({ marketId }: { marketId: string }) {
   const volume = stats?.totalVolumeUsdc ?? 0;
   const bettors = stats?.bettors ?? 0;
   const betCount = stats?.betCount ?? 0;
-  // The Resolver's run for this market, if it has been resolved.
-  const resolverRun = useMemo(() => parseResolverRun(market.runTrace), [market.runTrace]);
   const hasAgentData =
     market.gatekeeperApproved !== null ||
     market.gatekeeperChecks !== null ||

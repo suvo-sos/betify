@@ -19,10 +19,10 @@ import { HeroField, useReducedMotion } from "@/components/hero-field";
  * device so it only shows once.
  */
 
-const TITLE_LINES = ["Your belief.", "Your bet."];
+const TITLE_LINES = ["Verified markets.", "Clear winners."];
 const TAG_LINES = [
-  "Put your money where your mouth is.",
-  "Bet on what you believe, and win when you're right.",
+  "An agent checks every market before it opens",
+  "and settles every winner with evidence.",
 ];
 
 export default function Login() {
@@ -115,7 +115,7 @@ export default function Login() {
       </div>
 
       <div className="tt-hero-copy flex min-h-0 flex-1 flex-col items-center justify-center px-5">
-        <h1 className="tt-hero-title" aria-label="Your belief. Your bet.">
+        <h1 className="tt-hero-title" aria-label="Verified markets. Clear winners.">
           {TITLE_LINES.map((line, li) => (
             <span key={li} className="tt-hero-title-line">
               {Array.from(line).map((ch) => {

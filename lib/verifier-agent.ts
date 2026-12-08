@@ -103,6 +103,9 @@ function toolStep(
       query: c || undefined,
     };
   }
+  if (name === "get_existing_markets") {
+    return { tool: "existing_markets", text: "Checking existing markets" };
+  }
   return { tool: name, text: `Calling ${name}` };
 }
 

@@ -18,6 +18,10 @@
 
 import { jsonSchema, tool } from "ai";
 import { fetchCoinPriceAtTime, priceCoins } from "@/lib/coin-price";
+import {
+  listExistingMarkets,
+  matchExistingMarkets,
+} from "@/lib/existing-markets";
 
 const FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search";
 const FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape";
@@ -196,16 +200,75 @@ async function firecrawlScrape(
 }
 
 /**
+ * Keyless fallback when no Firecrawl key is set (local dev, or any env
+ * without the secret): the Wikipedia search API needs no key and is
+ * an official JSON API, not a scrape. It covers what the 'real'
+ * check needs — is this event/tournament/election a real, defined
+ * thing — for most news questions. (DuckDuckGo's lite endpoint was
+ * tried first and is unusable here: it serves a bot-check page to
+ * datacenter IPs.) Firecrawl is always preferred when its key exists.
+ */
+async function wikipediaSearch(
+  query: string,
+): Promise<{ results: SearchHit[]; error?: string }> {
+  const { signal, clear } = withTimeout(12_000);
+  try {
+    const res = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=6&format=json&formatversion=2`,
+      {
+        signal,
+        headers: { "User-Agent": "Betify-verify-agent/1.0" },
+      },
+    );
+    if (!res.ok) {
+      return { results: [], error: `Search failed (${res.status}).` };
+    }
+    const data = (await res.json()) as {
+      query?: {
+        search?: Array<{ title: string; snippet: string; pageid: number }>;
+      };
+    };
+    const results = (data.query?.search ?? []).map((it) => ({
+      title: it.title,
+      url: `https://en.wikipedia.org/?curid=${it.pageid}`,
+      snippet: String(it.snippet ?? "").replace(/<[^>]*>/g, ""),
+    }));
+    if (results.length === 0) {
+      return { results: [], error: "Search returned no usable results." };
+    }
+    return { results };
+  } catch {
+    return { results: [], error: "Search timed out." };
+  } finally {
+    clear();
+  }
+}
+
+/**
  * Build the tool set for one request. `endAtMs` is the market's end
  * time, used by get_time so the model reads the clock instead of
- * guessing what "now" is.
+ * guessing what "now" is. `question` is the market being verified —
+ * the get_existing_markets tool matches it against the DB.
+ *
+ * One dedup cache per request: the router gathers evidence with the
+ * same execute functions the judge loop calls, so a tool the router
+ * already ran is never paid for twice in one verification.
  */
 export function createAgentTools(opts: {
   firecrawlKey?: string;
   endAtMs?: number;
   startAtMs?: number;
+  question?: string;
 }) {
   const key = opts.firecrawlKey?.trim();
+  const cache = new Map<string, unknown>();
+
+  async function cached<T>(cacheKey: string, fn: () => Promise<T>): Promise<T> {
+    if (cache.has(cacheKey)) return cache.get(cacheKey) as T;
+    const out = await fn();
+    cache.set(cacheKey, out);
+    return out;
+  }
 
   const searchWeb = tool({
     description:
@@ -244,26 +307,43 @@ export function createAgentTools(opts: {
       additionalProperties: false,
     }),
     execute: async ({ query, country, freshness, site }) => {
-      if (!key) {
-        return { results: [], error: "Web search is not configured." };
-      }
-      const out = await firecrawlSearch(key, {
-        query,
-        country,
-        freshness,
-        site,
-        limit: 6,
-      });
-      return out.error
-        ? { results: [], error: out.error }
-        : {
-            results: out.results.map((r) => ({
-              title: r.title,
-              url: r.url,
-              snippet: r.snippet.slice(0, 500),
-              ...(r.publishedAt ? { publishedAt: r.publishedAt } : {}),
-            })),
-          };
+      return cached(
+        `search:${JSON.stringify({ query, country, freshness, site })}`,
+        async () => {
+          if (key) {
+            const out = await firecrawlSearch(key, {
+              query,
+              country,
+              freshness,
+              site,
+              limit: 6,
+            });
+            return out.error
+              ? { results: [], error: out.error }
+              : {
+                  results: out.results.map((r) => ({
+                    title: r.title,
+                    url: r.url,
+                    snippet: r.snippet.slice(0, 500),
+                    ...(r.publishedAt ? { publishedAt: r.publishedAt } : {}),
+                  })),
+                };
+          }
+          // No Firecrawl key: keyless Wikipedia fallback, so the news
+          // route still works on local dev and keyless deploys.
+          const out = await wikipediaSearch(query);
+          return out.error
+            ? { results: [], error: out.error }
+            : {
+                results: out.results.map((r) => ({
+                  title: r.title,
+                  url: r.url,
+                  snippet: r.snippet.slice(0, 500),
+                  ...(r.publishedAt ? { publishedAt: r.publishedAt } : {}),
+                })),
+              };
+        },
+      );
     },
   });
 
@@ -288,15 +368,17 @@ export function createAgentTools(opts: {
       if (!/^https?:\/\//i.test(url)) {
         return { url, error: "That is not an absolute http(s) URL." };
       }
-      const out = await firecrawlScrape(key, url);
-      return out.error
-        ? { url, error: out.error }
-        : {
-            url: out.url,
-            title: out.title,
-            markdown: out.markdown,
-            truncated: out.truncated,
-          };
+      return cached(`page:${url}`, async () => {
+        const out = await firecrawlScrape(key, url);
+        return out.error
+          ? { url, error: out.error }
+          : {
+              url: out.url,
+              title: out.title,
+              markdown: out.markdown,
+              truncated: out.truncated,
+            };
+      });
     },
   });
 
@@ -336,7 +418,7 @@ export function createAgentTools(opts: {
 
   const getPrice = tool({
     description:
-      "The verified USD price of a coin at a timestamp (CoinGecko first, Yahoo fallback). Use it only for markets decided by a coin price, and check the price at the MARKET'S END TIME, not today's price.",
+      "The verified USD price of a coin at a timestamp (CoinGecko first, Yahoo fallback). For verification the router already fetched the current price — only call this if you need a different timestamp; for a market that already ended, use the market's end time.",
     inputSchema: jsonSchema<{ coin: string; atMs?: number }>({
       type: "object",
       properties: {
@@ -367,23 +449,67 @@ export function createAgentTools(opts: {
       if (typeof at !== "number" || at <= 0) {
         return { coin: match.id, error: "No timestamp and no market end time." };
       }
-      const point = await fetchCoinPriceAtTime(match.id, match.symbol, at);
-      if (!point) {
+      return cached(`price:${match.id}:${at}`, async () => {
+        const point = await fetchCoinPriceAtTime(match.id, match.symbol, at);
+        if (!point) {
+          return {
+            coin: match.id,
+            error: "No price point available near that time.",
+          };
+        }
         return {
-          coin: match.id,
-          error: "No price point available near that time.",
+          coin: point.coinId,
+          symbol: point.symbol,
+          priceUsd: point.priceUsd,
+          atUtc: new Date(point.atMs).toUTCString(),
+          requestedUtc: new Date(point.requestedMs).toUTCString(),
+          source: point.source,
         };
-      }
-      return {
-        coin: point.coinId,
-        symbol: point.symbol,
-        priceUsd: point.priceUsd,
-        atUtc: new Date(point.atMs).toUTCString(),
-        requestedUtc: new Date(point.requestedMs).toUTCString(),
-        source: point.source,
-      };
+      });
     },
   });
 
-  return { search_web: searchWeb, read_page: readPage, get_time: getTime, get_price: getPrice };
+  const getExistingMarkets = tool({
+    description:
+      "Markets already listed in the app (upcoming + live) that match this question, scored by token overlap. Call it before judging: if a market already covers this question, say so in the verdict reason instead of claiming no market exists.",
+    inputSchema: jsonSchema<Record<string, never>>({
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    }),
+    execute: async () => {
+      return cached("existing-markets", async () => {
+        const { available, rows } = await listExistingMarkets();
+        if (!available) {
+          return {
+            available: false,
+            matches: [],
+            note: "Market database unavailable, matching skipped.",
+          };
+        }
+        const matches = (opts.question ?? "").trim()
+          ? matchExistingMarkets((opts.question as string).trim(), rows)
+          : [];
+        return {
+          available: true,
+          total: rows.length,
+          matches: matches.map((m) => ({
+            marketId: m.marketId,
+            question: m.question,
+            status: m.status,
+            endsUtc: m.expiresAt ? new Date(m.expiresAt).toUTCString() : null,
+            score: Math.round(m.score * 100) / 100,
+          })),
+        };
+      });
+    },
+  });
+
+  return {
+    search_web: searchWeb,
+    read_page: readPage,
+    get_time: getTime,
+    get_price: getPrice,
+    get_existing_markets: getExistingMarkets,
+  };
 }

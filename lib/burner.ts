@@ -152,3 +152,40 @@ export function createBurnerClient(connection: Connection, kp: Keypair): PmAmmCl
   const provider = new AnchorProvider(connection, keypairWallet(kp), { commitment: "confirmed" });
   return PmAmmClient.fromProvider(provider, DEVNET.programId, DEVNET.usdcMint);
 }
+
+/**
+ * Anchor wallet interface backed by a connected wallet-adapter wallet
+ * (Phantom, Solflare, WalletConnect — signs with a popup, not silently).
+ * The wallet adapter's `useWallet()` already returns exactly this
+ * shape (publicKey + signTransaction + signAllTransactions).
+ */
+export function adapterWallet(wallet: {
+  publicKey: PublicKey;
+  signTransaction: <T extends Transaction | VersionedTransaction>(tx: T) => Promise<T>;
+  signAllTransactions: <T extends Transaction | VersionedTransaction>(txs: T[]) => Promise<T[]>;
+}) {
+  return {
+    publicKey: wallet.publicKey,
+    signTransaction: wallet.signTransaction,
+    signAllTransactions: wallet.signAllTransactions,
+  };
+}
+
+/**
+ * A pm-AMM client that signs with the connected wallet. Same program
+ * and mint as the burner client — only the signer changes, so a trade
+ * the user approves in their wallet lands on the same devnet markets.
+ */
+export function createAdapterClient(
+  connection: Connection,
+  wallet: {
+    publicKey: PublicKey;
+    signTransaction: <T extends Transaction | VersionedTransaction>(tx: T) => Promise<T>;
+    signAllTransactions: <T extends Transaction | VersionedTransaction>(txs: T[]) => Promise<T[]>;
+  },
+): PmAmmClient {
+  const provider = new AnchorProvider(connection, adapterWallet(wallet), {
+    commitment: "confirmed",
+  });
+  return PmAmmClient.fromProvider(provider, DEVNET.programId, DEVNET.usdcMint);
+}

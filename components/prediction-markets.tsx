@@ -45,7 +45,7 @@ import {
 import { HugeIcon } from "@/components/huge-icon";
 import { MarketThumb } from "@/components/market-banner";
 import { MarketImageField } from "@/components/market-image-field";
-import { useBurnerWallet } from "@/lib/useBurnerWallet";
+import { useActiveWallet } from "@/lib/useActiveWallet";
 import { useWallet } from "@solana/wallet-adapter-react";
 import {
   claimPaperPredictionTrade,
@@ -228,9 +228,12 @@ function mergeSeenMarkets(prev: SeenMarket[], live: LiveMarket[]): SeenMarket[] 
 /**
  * Prediction markets on the PREDICT pm-AMM (Solana devnet).
  *
- * Trades sign with a burner wallet (lib/burner.ts): a devnet wallet
- * created in the browser and funded with test mUSDC + SOL, so anyone
- * can trade in one tap with no wallet install. DEVNET ONLY — the
+ * Trades sign with the connected wallet when one is connected
+ * (Phantom/Solflare/WalletConnect on devnet — the wallet approves
+ * each trade in a popup), and fall back to a burner wallet
+ * (lib/burner.ts: a devnet wallet created in the browser and funded
+ * with test mUSDC + SOL) when no wallet is connected, so anyone can
+ * still trade in one tap with no wallet install. DEVNET ONLY — the
  * funds are play money with no real value.
  */
 export function PredictionMarkets({
@@ -241,7 +244,7 @@ export function PredictionMarkets({
   focusPda?: string | null;
   onFocusConsumed?: () => void;
 } = {}) {
-  const burner = useBurnerWallet({ storageKey: "betify-burner" });
+  const signer = useActiveWallet({ storageKey: "betify-burner" });
   // Real wallet (adapter) — paper trading only shows when this is false.
   const { connected } = useWallet();
   const paper = useBetifyPaper();
@@ -348,14 +351,27 @@ export function PredictionMarkets({
   const [openError, setOpenError] = useState<string | null>(null);
   const [openSig, setOpenSig] = useState<string | null>(null);
 
+  // Paper bet on an Upcoming market — the only way to bet before it
+  // opens on-chain. No live pm-AMM quote exists yet, so the bet is
+  // priced at even odds (50%): $10 buys 20 tokens, and a win pays
+  // 1 mUSDC per token. The trade is keyed by the market's marketId
+  // (not a PDA — there is none yet), so the agent's D1 verdict
+  // settles it the same way it settles a live-market paper trade.
+  const [upcomingPaperAmount, setUpcomingPaperAmount] = useState("10");
+  const [upcomingPaperSide, setUpcomingPaperSide] = useState<"yes" | "no">("yes");
+  const [upcomingPaperBusy, setUpcomingPaperBusy] = useState(false);
+  const [upcomingPaperPlaced, setUpcomingPaperPlaced] = useState<PaperPredictionTrade | null>(null);
+  const [upcomingPaperError, setUpcomingPaperError] = useState<string | null>(null);
+
   // Claim / resolve
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSig, setActionSig] = useState<string | null>(null);
 
-  // AI Resolve: the Resolver checks CNN / NYT / Reuters via Firecrawl,
-  // then Kilo declares YES, NO or CANCEL. Keyed by market PDA; the
-  // result stays visible until the next AI resolve.
+  // AI Resolve: the server agent (router-first, 5 checks) verifies
+  // the outcome — end-time price for price markets, one web search
+  // otherwise — then declares YES, NO or CANCEL. Keyed by market PDA;
+  // the result stays visible until the next AI resolve.
   const [aiResolving, setAiResolving] = useState<string | null>(null);
   const [aiResult, setAiResult] = useState<
     (ResolverResult & { pda: string }) | null
@@ -444,7 +460,7 @@ export function PredictionMarkets({
 
   // Seen markets: every live market this user has watched, remembered
   // in localStorage so it can appear in "Recently ended" once it
-  // expires — D1 only holds markets this burner created, so without
+  // expires — D1 only holds markets this wallet created, so without
   // this the section is empty for anyone who never created one.
   const [seenMarkets, setSeenMarkets] = useState<SeenMarket[]>(() =>
     loadSeenMarkets(),
@@ -483,8 +499,8 @@ export function PredictionMarkets({
   // token worth 1 mUSDC). Unclaimed first, newest first.
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
 
-  const burnerPublicKey = burner.publicKey;
-  const burnerClient = burner.client;
+  const signerPublicKey = signer.publicKey;
+  const signerClient = signer.client;
   const [query, setQuery] = useState("");
 
   // Which list the tab group shows. Only the selected tab's list
@@ -534,8 +550,8 @@ export function PredictionMarkets({
       }
       setLoadError(null);
       setUpdatedAt(Date.now());
-      if (burnerPublicKey) {
-        const pos = await fetchPositions(client, [...live, ...res], burnerPublicKey);
+      if (signerPublicKey) {
+        const pos = await fetchPositions(client, [...live, ...res], signerPublicKey);
         setPositions(pos);
       }
     } catch (e) {
@@ -543,7 +559,7 @@ export function PredictionMarkets({
     } finally {
       setLoading(false);
     }
-  }, [burnerPublicKey, loadLiveImages]);
+  }, [signerPublicKey, loadLiveImages]);
 
   // Light poll: re-read just the displayed markets in ONE batched call
   // and recompute their prices for `now` (no full discovery).
@@ -569,18 +585,18 @@ export function PredictionMarkets({
         }),
       );
       setUpdatedAt(Date.now());
-      if (burnerPublicKey) {
+      if (signerPublicKey) {
         const pos = await fetchPositions(
           client,
           [...marketsRef.current, ...resolvedRef.current],
-          burnerPublicKey,
+          signerPublicKey,
         );
         setPositions(pos);
       }
     } catch {
       // keep the last prices on a failed poll
     }
-  }, [burnerPublicKey]);
+  }, [signerPublicKey]);
 
   // Ref to loadRecentEnded, assigned once it is defined below (it is
   // declared after this effect in the file). The 20s poll reads it so
@@ -625,7 +641,7 @@ export function PredictionMarkets({
 
   /**
    * Auto-resolve: after the market list loads or refreshes, any market
-   * this burner wallet created that has now expired gets settled by the
+   * this wallet created that has now expired gets settled by the
    * Resolver on its own — no tap needed. YES/NO goes through the
    * existing on-chain resolve() path; CANCEL makes no on-chain call
    * (pm-AMM has no on-chain cancel). Runs quietly in the background
@@ -633,17 +649,17 @@ export function PredictionMarkets({
    */
   const autoResolveExpired = useCallback(async () => {
     if (autoRunningRef.current) return;
-    if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return;
+    if (signer.status !== "ready" || !signerClient || !signerPublicKey) return;
     // A resolve is one small tx — same SOL floor as a trade. Too low
     // and we leave it for the manual button.
-    if (burner.balances !== null && burner.balances.sol < 0.005) return;
+    if (signer.balances !== null && signer.balances.sol < 0.005) return;
     const candidates = marketsRef.current.filter((m) => {
       if (m.account.resolved || !m.state.expired) return false;
       // The agent waits 5 minutes after expiry before it runs — the
       // outcome needs time to land in the news first. Too soon and
       // the market is skipped this poll and picked up later.
       if (!resolveDue(m.account.endTs.toNumber() * 1000)) return false;
-      if (!m.account.authority.equals(burnerPublicKey)) return false;
+      if (!m.account.authority.equals(signerPublicKey)) return false;
       const pda = m.pda.toBase58();
       if (autoResolvedRef.current.has(pda)) return false;
       if (autoCancelledRef.current.has(pda)) return false;
@@ -699,7 +715,7 @@ export function PredictionMarkets({
       autoRunningRef.current = false;
       setAutoChecking(false);
     }
-  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve, pushStep, saveRunTrace]);
+  }, [signer.status, signerClient, signerPublicKey, signer.balances, resolve, pushStep, saveRunTrace]);
 
   // Auto-resolve trigger: runs after every market-list change — initial
   // discovery and each 20s poll — so a market that expires while you
@@ -770,7 +786,7 @@ export function PredictionMarkets({
   // reserves, rescaled to now the way the program sees them.
   const creatorAddr = selected?.account.authority.toBase58() ?? "";
   const isOwnMarket =
-    !!selected && !!burnerPublicKey && selected.account.authority.equals(burnerPublicKey);
+    !!selected && !!signerPublicKey && selected.account.authority.equals(signerPublicKey);
   const marketPda = selected?.pda.toBase58() ?? "";
 
   async function copyCreatorAddr() {
@@ -786,13 +802,13 @@ export function PredictionMarkets({
   }
 
   async function buy() {
-    if (!burnerClient || !selected || !quote || amountRaw <= 0) return;
+    if (!signerClient || !selected || !quote || amountRaw <= 0) return;
     setTradeBusy(true);
     setTradeError(null);
     setTradeSig(null);
     try {
       const dir = tradeSide === "yes" ? "usdcToYes" : "usdcToNo";
-      const sig = await burnerClient.send.swap(
+      const sig = await signerClient.send.swap(
         selected.pda,
         dir,
         amountRaw,
@@ -806,13 +822,13 @@ export function PredictionMarkets({
       // output (quote.out), NOT minOutput: minOutput is the 1%-slashed
       // floor the swap accepts, so recording it would understate the
       // winner's payout by ~1% versus what the on-chain claim pays.
-      if (burnerPublicKey) {
+      if (signerPublicKey) {
         void fetch("/api/bets", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             marketId: selected.pda.toBase58(),
-            user: burnerPublicKey.toBase58(),
+            user: signerPublicKey.toBase58(),
             side: tradeSide,
             amountUsdc: amountRaw / 1e6,
             shares: quote.out / 1e6,
@@ -820,7 +836,7 @@ export function PredictionMarkets({
           }),
         }).catch((e) => console.error("bet record failed", e));
       }
-      await burner.refresh();
+      await signer.refresh();
       await discoverAll();
     } catch (e) {
       setTradeError(e instanceof Error ? e.message : String(e));
@@ -854,6 +870,37 @@ export function PredictionMarkets({
       setTradeError(e instanceof Error ? e.message : String(e));
     } finally {
       setPaperBusy(false);
+    }
+  }
+
+  // Paper bet on an Upcoming market (from the Open dialog) — even
+  // odds (50%) since there is no live quote yet. $10 buys 20 tokens.
+  // Keyed by marketId so the agent's D1 verdict settles it.
+  function placeUpcomingPaperTrade() {
+    if (!openRow) return;
+    const amount = parseFloat(upcomingPaperAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setUpcomingPaperError("Enter an amount above 0.");
+      return;
+    }
+    setUpcomingPaperBusy(true);
+    setUpcomingPaperError(null);
+    try {
+      const trade = placePaperPredictionTrade({
+        pda: openRow.marketId,
+        name: openRow.question,
+        side: upcomingPaperSide,
+        amountUsdc: amount,
+        tokens: amount / 0.5,
+        entryPricePct: 50,
+        source: "manual",
+      });
+      setUpcomingPaperPlaced(trade);
+      paper.refresh();
+    } catch (e) {
+      setUpcomingPaperError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUpcomingPaperBusy(false);
     }
   }
 
@@ -945,7 +992,7 @@ export function PredictionMarkets({
       setCreateTab("form");
       return;
     }
-    if (!burnerPublicKey) {
+    if (!signerPublicKey) {
       setCreateError("Setting up test wallet… try again in a moment.");
       return;
     }
@@ -974,7 +1021,7 @@ export function PredictionMarkets({
       // Rejected → recorded as status='rejected' (audit record, never
       // listed) and creating stops.
       if (!result.approved) {
-        const marketId = `rejected-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
+        const marketId = `rejected-${signerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
         try {
           await fetch("/api/markets", {
             method: "POST",
@@ -982,7 +1029,7 @@ export function PredictionMarkets({
             body: JSON.stringify({
               marketId,
               question: name,
-              creator: burnerPublicKey.toBase58(),
+              creator: signerPublicKey.toBase58(),
               startAt: startMs,
               expiresAt: endMs,
               resolutionCriteria: criteria,
@@ -1020,21 +1067,21 @@ export function PredictionMarkets({
       setCreateError("Market must run at least 1 hour.");
       return;
     }
-    if (!burnerPublicKey) {
+    if (!signerPublicKey) {
       setCreateError("Setting up test wallet… try again in a moment.");
       return;
     }
     setCreateError(null);
     setCreateBusy(true);
     try {
-      const marketId = `upcoming-${burnerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
+      const marketId = `upcoming-${signerPublicKey.toBase58().slice(0, 8)}-${Date.now()}`;
       const recordRes = await fetch("/api/markets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           marketId,
           question: name,
-          creator: burnerPublicKey.toBase58(),
+          creator: signerPublicKey.toBase58(),
           startAt: startMs,
           expiresAt: endMs,
           resolutionCriteria: criteria,
@@ -1085,7 +1132,7 @@ export function PredictionMarkets({
    * then appears in the live list like any other market.
    */
   async function confirmOpenMarket() {
-    if (!burnerClient || !burnerPublicKey || !openRow) return;
+    if (!signerClient || !signerPublicKey || !openRow) return;
     const price = parseFloat(pricePct);
     const liq = parseFloat(liquidity);
     if (!Number.isFinite(price) || price < 1 || price > 99) {
@@ -1103,7 +1150,7 @@ export function PredictionMarkets({
       setOpenError("This market has less than 1 hour left — it can no longer open.");
       return;
     }
-    if (burner.balances !== null && burner.balances.sol < 0.05) {
+    if (signer.balances !== null && signer.balances.sol < 0.05) {
       setOpenError(
         "Opening a market costs ~0.04 SOL in fees — not enough SOL in the test wallet.",
       );
@@ -1113,7 +1160,7 @@ export function PredictionMarkets({
     setOpenError(null);
     setOpenSig(null);
     try {
-      const res = await burnerClient.send.createMarket({
+      const res = await signerClient.send.createMarket({
         name: openRow.question,
         durationSecs,
         initialPriceBps: Math.round(price * 100),
@@ -1150,12 +1197,12 @@ export function PredictionMarkets({
         body: JSON.stringify({
           marketId: res.marketPda,
           question: openRow.question,
-          creator: burnerPublicKey.toBase58(),
+          creator: signerPublicKey.toBase58(),
           durationSecs,
           status: "live",
         }),
       }).catch((e) => console.error("record market failed", e));
-      await burner.refresh();
+      await signer.refresh();
       await discoverAll();
       await loadUpcoming();
       await loadRecentEnded();
@@ -1197,29 +1244,29 @@ export function PredictionMarkets({
   }
 
   async function claim(market: LiveMarket) {
-    if (!burnerClient) return;
+    if (!signerClient) return;
     const key = `claim:${market.pda.toBase58()}`;
     setActionBusy(key);
     setActionError(null);
     setActionSig(null);
     try {
-      const sig = await burnerClient.send.claimWinnings(market.pda);
+      const sig = await signerClient.send.claimWinnings(market.pda);
       setActionSig(sig);
       // The on-chain claim does not touch D1: mark the payout row
       // claimed too, or "Your winnings" keeps showing this market as
       // unclaimed and the next tap pays SOL for a claim tx that can
       // only fail (already claimed on-chain).
-      if (burnerPublicKey) {
+      if (signerPublicKey) {
         await fetch("/api/payouts/claim", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             marketId: market.pda.toBase58(),
-            user: burnerPublicKey.toBase58(),
+            user: signerPublicKey.toBase58(),
           }),
         }).catch((e) => console.error("payout claim mark failed", e));
       }
-      await burner.refresh();
+      await signer.refresh();
       await discoverAll();
       await loadPayouts();
     } catch (e) {
@@ -1236,13 +1283,13 @@ export function PredictionMarkets({
    * payout claimed in D1 so it never shows as unclaimed again.
    */
   async function claimPayout(payout: PayoutRow) {
-    if (!burnerClient || !burnerPublicKey) return;
+    if (!signerClient || !signerPublicKey) return;
     const key = `claim:${payout.marketId}`;
     setActionBusy(key);
     setActionError(null);
     setActionSig(null);
     try {
-      const sig = await burnerClient.send.claimWinnings(
+      const sig = await signerClient.send.claimWinnings(
         new PublicKey(payout.marketId),
       );
       setActionSig(sig);
@@ -1251,10 +1298,10 @@ export function PredictionMarkets({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           marketId: payout.marketId,
-          user: burnerPublicKey.toBase58(),
+          user: signerPublicKey.toBase58(),
         }),
       }).catch((e) => console.error("payout claim mark failed", e));
-      await burner.refresh();
+      await signer.refresh();
       await discoverAll();
       await loadPayouts();
     } catch (e) {
@@ -1266,13 +1313,13 @@ export function PredictionMarkets({
 
   /** Manual resolution by the market's creator (no oracle — you pick). */
   async function resolve(market: LiveMarket, side: "yes" | "no") {
-    if (!burnerClient) return;
+    if (!signerClient) return;
     const key = `resolve:${market.pda.toBase58()}:${side}`;
     setActionBusy(key);
     setActionError(null);
     setActionSig(null);
     try {
-      const sig = await burnerClient.send.resolveMarket(market.pda, side);
+      const sig = await signerClient.send.resolveMarket(market.pda, side);
       setActionSig(sig);
       // Record the verdict in D1 (AWAITED, not fire-and-forget):
       // without this the market stays resolved=0 in D1 forever, so
@@ -1312,7 +1359,7 @@ export function PredictionMarkets({
    * displaying them), most recent first (limit 10). Silent on failure
    * — the section just stays empty until the DB is reachable. The
    * "AI Resolve" button still only shows for the user's OWN markets
-   * (the row's creator is compared to the burner address at render).
+   * (the row's creator is compared to the signer address at render).
    */
   const loadRecentEnded = useCallback(async () => {
     try {
@@ -1333,7 +1380,7 @@ export function PredictionMarkets({
    */
   const loadUpcoming = useCallback(async () => {
     try {
-      const res = await fetch(`/api/markets/upcoming?limit=10`);
+      const res = await fetch(`/api/markets/upcoming?limit=20`);
       if (!res.ok) return;
       const data = (await res.json()) as { markets?: UpcomingRow[] };
       setUpcoming(data.markets ?? []);
@@ -1344,15 +1391,15 @@ export function PredictionMarkets({
   loadUpcomingRef.current = loadUpcoming;
 
   /**
-   * Your winnings: payouts for this burner wallet, computed by the
+   * Your winnings: payouts for this wallet, computed by the
    * scheduled agent-cron Worker after each market's verdict. Silent on
    * failure — the block just stays empty until the DB is reachable.
    */
   const loadPayouts = useCallback(async () => {
-    if (!burnerPublicKey) return;
+    if (!signerPublicKey) return;
     try {
       const res = await fetch(
-        `/api/payouts?user=${encodeURIComponent(burnerPublicKey.toBase58())}`,
+        `/api/payouts?user=${encodeURIComponent(signerPublicKey.toBase58())}`,
       );
       if (!res.ok) return;
       const data = (await res.json()) as { payouts?: PayoutRow[] };
@@ -1360,7 +1407,7 @@ export function PredictionMarkets({
     } catch {
       // leave the last list (or the empty state) in place
     }
-  }, [burnerPublicKey]);
+  }, [signerPublicKey]);
 
   /**
    * AI Resolve for a market from the "Recently ended" section: fetch its
@@ -1420,11 +1467,11 @@ export function PredictionMarkets({
   }
 
   /**
-   * AI Resolve: the Resolver (Firecrawl search across CNN / NYT /
-   * Reuters, then Kilo) declares the winner. YES/NO goes through the
-   * existing on-chain resolveMarket path; CANCEL makes no on-chain call
-   * — pm-AMM has no on-chain cancel, so a cancellation is a refund
-   * everyone settles off-chain.
+   * AI Resolve: the server agent (router-first, 5 checks) declares
+   * the winner. YES/NO goes through the existing on-chain
+   * resolveMarket path; CANCEL makes no on-chain call — pm-AMM has
+   * no on-chain cancel, so a cancellation is a refund everyone
+   * settles off-chain.
    */
   async function aiResolve(market: LiveMarket) {
     const pda = market.pda.toBase58();
@@ -1467,7 +1514,7 @@ export function PredictionMarkets({
    * DB auto-resolve: fetchLiveMarkets filters OUT expired markets, so a
    * market that already ended before the page loaded never enters the
    * live list. D1 remembers every market we created — this pass fetches
-   * the expired-but-unresolved ones for this burner wallet and settles
+   * the expired-but-unresolved ones for this wallet and settles
    * them with the Resolver, the same way as the live-list pass. Runs
    * once per mount, after the market list loads. Each market is PATCHed
    * in D1 afterwards, so the next load never re-processes it.
@@ -1475,8 +1522,8 @@ export function PredictionMarkets({
   const dbResolveRanRef = useRef(false);
   const autoResolveDbExpired = useCallback(async () => {
     if (autoRunningRef.current) return false;
-    if (burner.status !== "ready" || !burnerClient || !burnerPublicKey) return false;
-    if (burner.balances !== null && burner.balances.sol < 0.005) return false;
+    if (signer.status !== "ready" || !signerClient || !signerPublicKey) return false;
+    if (signer.balances !== null && signer.balances.sol < 0.005) return false;
     let rows: {
       marketId: string;
       question: string;
@@ -1487,7 +1534,7 @@ export function PredictionMarkets({
     }[];
     try {
       const res = await fetch(
-        `/api/markets/expired?creator=${encodeURIComponent(burnerPublicKey.toBase58())}`,
+        `/api/markets/expired?creator=${encodeURIComponent(signerPublicKey.toBase58())}`,
       );
       if (!res.ok) return false;
       rows = ((await res.json()) as { markets?: typeof rows }).markets ?? [];
@@ -1580,7 +1627,7 @@ export function PredictionMarkets({
             autoResolvedRef.current.delete(pdaStr);
             continue;
           }
-          if (!account.authority.equals(burnerPublicKey)) {
+          if (!account.authority.equals(signerPublicKey)) {
             // Not this wallet's market — this device must not decide
             // it at all. Do NOT mark it cancelled: that would poison
             // the D1 row for its real creator. Leave it for the
@@ -1634,10 +1681,10 @@ export function PredictionMarkets({
       setAutoChecking(false);
     }
     return true;
-  }, [burner.status, burnerClient, burnerPublicKey, burner.balances, resolve, pushStep]);
+  }, [signer.status, signerClient, signerPublicKey, signer.balances, resolve, pushStep]);
 
   // DB auto-resolve trigger: once per mount, after the market list has
-  // loaded and the burner wallet is ready. If the live-list pass is
+  // loaded and the signing wallet is ready. If the live-list pass is
   // busy at that moment, retry once after 5s instead of skipping it.
   // The "Recently ended" list loads after the DB pass, so settled or
   // cancelled markets show their verdict right away.
@@ -1645,7 +1692,7 @@ export function PredictionMarkets({
   autoResolveDbFnRef.current = autoResolveDbExpired;
   loadPayoutsRef.current = loadPayouts;
   useEffect(() => {
-    if (burner.status !== "ready" || loading) return;
+    if (signer.status !== "ready" || loading) return;
     if (dbResolveRanRef.current) return;
     dbResolveRanRef.current = true;
     void autoResolveDbFnRef.current().then((ran) => {
@@ -1665,7 +1712,7 @@ export function PredictionMarkets({
         void loadPayoutsRef.current();
       }
     });
-  }, [burner.status, loading]);
+  }, [signer.status, loading]);
 
   // Focus: navigating here with a market PDA opens that market's
   // trade dialog and scrolls its row into view. Consumed once (found
@@ -1724,13 +1771,15 @@ export function PredictionMarkets({
     return map;
   }, [recentEnded]);
 
-  const burnerReady = burner.status === "ready";
-  const burnerAddr = burnerPublicKey?.toBase58() ?? "";
+  const signerReady = signer.status === "ready";
+  const signerAddr = signerPublicKey?.toBase58() ?? "";
 
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
       <div className="mx-auto w-full max-w-2xl">
-        {/* Burner wallet — the devnet test wallet that signs trades.
+        {/* Signing wallet — the wallet that signs trades. A connected
+            wallet signs for real (each trade asks for approval in the
+            wallet); without one, the burner test wallet signs instead.
             Only for real-wallet users: paper traders never need it, and
             the faucet cap just shows them a confusing error. */}
         {connected && (
@@ -1739,26 +1788,32 @@ export function PredictionMarkets({
             <HugeIcon icon={Wallet01Icon} size={20} className="shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">
-                {burnerReady
-                  ? `Test wallet ${burnerAddr.slice(0, 4)}…${burnerAddr.slice(-4)}`
-                  : burner.status === "error"
+                {signerReady
+                  ? signer.isConnectedWallet
+                    ? `Your wallet ${signerAddr.slice(0, 4)}…${signerAddr.slice(-4)}`
+                    : `Test wallet ${signerAddr.slice(0, 4)}…${signerAddr.slice(-4)}`
+                  : signer.status === "error"
                     ? "Test wallet failed to fund"
                     : "Setting up your test wallet…"}
               </div>
               <div className="truncate text-xs text-muted-foreground">
-                {burnerReady && burner.balances
-                  ? `${formatUsdcRaw(burner.balances.usdc * 1_000_000)} mUSDC · ${burner.balances.sol.toFixed(3)} SOL · devnet play money`
-                  : burner.status === "error"
-                    ? burner.error ?? "Faucet error — retry below."
-                    : "1,000 test mUSDC + SOL, free, no wallet needed."}
+                {signerReady && signer.balances
+                  ? signer.isConnectedWallet
+                    ? `${formatUsdcRaw(signer.balances.usdc * 1_000_000)} mUSDC · ${signer.balances.sol.toFixed(3)} SOL · devnet, signs your trades`
+                    : `${formatUsdcRaw(signer.balances.usdc * 1_000_000)} mUSDC · ${signer.balances.sol.toFixed(3)} SOL · devnet play money`
+                  : signer.status === "error"
+                    ? signer.error ?? "Faucet error — retry below."
+                    : signer.isConnectedWallet
+                      ? "Loading balances…"
+                      : "1,000 test mUSDC + SOL, free, no wallet needed."}
               </div>
             </div>
-            {burner.status === "error" ? (
+            {signer.status === "error" ? (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => burner.reset()}
+                onClick={() => signer.burner.reset()}
               >
                 Retry
               </Button>
@@ -1767,9 +1822,9 @@ export function PredictionMarkets({
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label="Refresh test wallet"
-                onClick={() => void burner.refresh()}
-                disabled={!burnerReady}
+                aria-label="Refresh wallet"
+                onClick={() => void signer.refresh()}
+                disabled={!signerReady}
               >
                 <HugeIcon icon={RefreshIcon} size={14} />
               </Button>
@@ -1962,7 +2017,7 @@ export function PredictionMarkets({
           <div className="flex flex-col gap-2">
             {filteredUpcoming.map((row) => {
               const isOwn =
-                burnerPublicKey !== null && row.creator === burnerPublicKey.toBase58();
+                signerPublicKey !== null && row.creator === signerPublicKey.toBase58();
               const startMs = row.startTime ?? row.createdAt;
               const startsInSecs = Math.max(0, Math.floor((startMs - nowMs) / 1000));
               const canOpen = startMs <= nowMs;
@@ -2034,7 +2089,7 @@ export function PredictionMarkets({
               <div className="flex flex-col gap-2">
                 {filteredEnded.map((row) => {
                   const pda = row.marketId;
-                  const isOwn = burnerPublicKey != null && row.creator === burnerPublicKey.toBase58();
+                  const isOwn = signerPublicKey != null && row.creator === signerPublicKey.toBase58();
                   const ended = new Date(row.expiresAt).toLocaleString(undefined, {
                     month: "short",
                     day: "numeric",
@@ -2252,7 +2307,7 @@ export function PredictionMarkets({
         {positionRows.length === 0 && paper.predTrades.length === 0 ? null : (
           <>
             {/* Paper trades — same data as the Positions drawer. The
-                on-chain rows below only hold burner balances, so
+                on-chain rows below only hold this wallet's balances, so
                 without this a paper-only trader saw "No positions
                 yet" right after betting. */}
             {!connected && paper.predTrades.length > 0 ? (
@@ -2356,8 +2411,8 @@ export function PredictionMarkets({
                 market.account.resolved &&
                 ((winner === "yes" && pos.yes > 0) || (winner === "no" && pos.no > 0));
               const isAuthority =
-                burnerPublicKey != null &&
-                market.account.authority.equals(burnerPublicKey);
+                signerPublicKey != null &&
+                market.account.authority.equals(signerPublicKey);
               const expiredUnresolved =
                 !market.account.resolved && market.state.expired;
               return (
@@ -2437,7 +2492,7 @@ export function PredictionMarkets({
                             AI Resolve
                           </Button>
                           <span className="text-xs text-muted-foreground">
-                            AI checks CNN, NYT &amp; Reuters, then declares
+                            The agent verifies the outcome, then declares
                             the winner.
                           </span>
                         </div>
@@ -2688,9 +2743,9 @@ export function PredictionMarkets({
                     {/* On-chain trade — only when a real wallet is connected.
                         With no wallet the dialog is paper-only: no dead Buy
                         button, no faucet/SOL error in the way. */}
-                    {burnerReady && burner.balances && burner.balances.sol < 0.005 ? (
+                    {signerReady && signer.balances && signer.balances.sol < 0.005 ? (
                       <p className="text-sm text-amber-600">
-                        No SOL for fees — your test wallet has {burner.balances.sol.toFixed(3)} SOL
+                        No SOL for fees — your test wallet has {signer.balances.sol.toFixed(3)} SOL
                         and the faucet hit its daily cap. On-chain trades will fail
                         until SOL arrives.
                       </p>
@@ -2699,22 +2754,22 @@ export function PredictionMarkets({
                       type="button"
                       className="h-11"
                       disabled={
-                        !burnerReady ||
+                        !signerReady ||
                         !quote ||
                         tradeBusy ||
                         amountRaw <= 0 ||
-                        (burnerReady && burner.balances !== null && burner.balances.sol < 0.005)
+                        (signerReady && signer.balances !== null && signer.balances.sol < 0.005)
                       }
                       onClick={() => void buy()}
                     >
                       {tradeBusy ? (
                         <Loader2Icon className="size-4 animate-spin" />
                       ) : null}
-                      {!burnerReady
-                        ? burner.status === "error"
+                      {!signerReady
+                        ? signer.status === "error"
                           ? "Test wallet failed to fund"
                           : "Setting up test wallet…"
-                        : burner.balances !== null && burner.balances.sol < 0.005
+                        : signer.balances !== null && signer.balances.sol < 0.005
                           ? "Buy — needs SOL for fees"
                           : `Buy ${tradeSide === "yes" ? "YES" : "NO"}`}
                     </Button>
@@ -2960,11 +3015,11 @@ export function PredictionMarkets({
                 className="h-9 rounded-full bg-[#ACEF3E] px-4 text-xs text-[#0c0e13] hover:bg-[#9fe040] dark:bg-[#ACEF3E] dark:text-[#0c0e13] dark:hover:bg-[#9fe040]"
                 disabled={
                   createTab === "form"
-                    ? !burnerPublicKey || verifyBusy
+                    ? !signerPublicKey || verifyBusy
                     : verifyBusy ||
                       createBusy ||
                       verifyListed ||
-                      (!verifyRejected && !burnerPublicKey)
+                      (!verifyRejected && !signerPublicKey)
                 }
                 onClick={() => {
                   if (createTab === "form") {
@@ -2995,7 +3050,7 @@ export function PredictionMarkets({
                   "Create market"
                 ) : verifyRejected ? (
                   "Try again"
-                ) : !burnerPublicKey ? (
+                ) : !signerPublicKey ? (
                   "Wallet…"
                 ) : (
                   "Verify market"
@@ -3020,7 +3075,11 @@ export function PredictionMarkets({
         <Dialog
           open={openRow !== null}
           onOpenChange={(open) => {
-            if (!open) setOpenRow(null);
+            if (!open) {
+              setOpenRow(null);
+              setUpcomingPaperPlaced(null);
+              setUpcomingPaperError(null);
+            }
           }}
         >
           <DialogContent className="max-w-sm">
@@ -3069,34 +3128,112 @@ export function PredictionMarkets({
                   </a>
                 </p>
               ) : null}
-              {burnerReady && burner.balances && burner.balances.sol < 0.05 ? (
+              {signerReady && signer.balances && signer.balances.sol < 0.05 ? (
                 <p className="text-sm text-amber-600">
                   Opening a market costs ~0.04 SOL in fees — your test wallet has{" "}
-                  {burner.balances.sol.toFixed(3)} SOL and the faucet is capped.
+                  {signer.balances.sol.toFixed(3)} SOL and the faucet is capped.
                 </p>
               ) : null}
               <Button
                 type="button"
                 className="h-11"
                 disabled={
-                  !burnerReady ||
+                  !signerReady ||
                   openBusy ||
                   openSig !== null ||
-                  (burnerReady && burner.balances !== null && burner.balances.sol < 0.05)
+                  (signerReady && signer.balances !== null && signer.balances.sol < 0.05)
                 }
                 onClick={() => void confirmOpenMarket()}
               >
                 {openBusy ? <Loader2Icon className="size-4 animate-spin" /> : null}
                 {openBusy
                   ? "Opening…"
-                  : !burnerReady
-                    ? burner.status === "error"
+                  : !signerReady
+                    ? signer.status === "error"
                       ? "Test wallet failed to fund"
                       : "Setting up test wallet…"
-                    : burner.balances !== null && burner.balances.sol < 0.05
+                    : signer.balances !== null && signer.balances.sol < 0.05
                       ? "Open market — needs SOL"
                       : "Open market"}
               </Button>
+
+              {/* Paper bet — bet on this market before it opens
+                  on-chain. No SOL needed, even odds (50%), and the
+                  bet shows in Positions. The agent's verdict settles
+                  it when the market ends. */}
+              <div className="mt-1 border-t pt-3">
+                <div className="mb-2 flex items-center justify-between text-sm">
+                  <span className="font-medium">Paper bet — no SOL needed</span>
+                  <span className="text-muted-foreground">
+                    Balance {paper.paperUsdc.toFixed(2)} mUSDC
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    inputMode="decimal"
+                    value={upcomingPaperAmount}
+                    onChange={(e) =>
+                      setUpcomingPaperAmount(e.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    placeholder="10"
+                    aria-label="Paper bet amount in mUSDC"
+                    className="h-11"
+                  />
+                  <ButtonGroup>
+                    <Button
+                      type="button"
+                      variant={upcomingPaperSide === "yes" ? "default" : "outline"}
+                      className="h-11"
+                      onClick={() => setUpcomingPaperSide("yes")}
+                    >
+                      YES
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={upcomingPaperSide === "no" ? "default" : "outline"}
+                      className="h-11"
+                      onClick={() => setUpcomingPaperSide("no")}
+                    >
+                      NO
+                    </Button>
+                  </ButtonGroup>
+                </div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Even odds — ${upcomingPaperAmount || "0"} buys{" "}
+                  {((parseFloat(upcomingPaperAmount) || 0) / 0.5).toFixed(1)}{" "}
+                  {upcomingPaperSide === "yes" ? "YES" : "NO"} tokens.
+                </p>
+                {upcomingPaperError ? (
+                  <p className="mt-1.5 text-sm text-destructive">{upcomingPaperError}</p>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mt-2 h-11 w-full"
+                  disabled={
+                    upcomingPaperBusy ||
+                    !Number.isFinite(parseFloat(upcomingPaperAmount)) ||
+                    parseFloat(upcomingPaperAmount) <= 0 ||
+                    parseFloat(upcomingPaperAmount) > paper.paperUsdc
+                  }
+                  onClick={() => void placeUpcomingPaperTrade()}
+                >
+                  {upcomingPaperBusy ? (
+                    <Loader2Icon className="size-4 animate-spin" />
+                  ) : null}
+                  {parseFloat(upcomingPaperAmount) > paper.paperUsdc
+                    ? "Not enough paper mUSDC"
+                    : `Bet ${upcomingPaperAmount || "0"} paper mUSDC on ${upcomingPaperSide === "yes" ? "YES" : "NO"}`}
+                </Button>
+                {upcomingPaperPlaced ? (
+                  <p className="mt-1.5 text-sm text-emerald-600">
+                    Paper bet placed — ~
+                    {formatUsdcRaw(upcomingPaperPlaced.tokens * 1_000_000)}{" "}
+                    {upcomingPaperPlaced.side === "yes" ? "YES" : "NO"} tokens.
+                    See it in Positions.
+                  </p>
+                ) : null}
+              </div>
             </div>
           </DialogContent>
         </Dialog>

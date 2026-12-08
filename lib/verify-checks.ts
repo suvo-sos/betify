@@ -4,13 +4,13 @@
  * model's verdict against these ids, and the client renders them.
  *
  * Kept to five on purpose. The old ten-check list buried the signal:
- * safety, bundling, subjectivity and "no war" are handled by the
- * clarity and criteria gates below, and every extra check was another
- * way for a fine market to be rejected.
+ * safety, bundling and "no war" are handled by the clarity and
+ * objectivity gates below, and every extra check was another way for
+ * a fine market to be rejected.
  *
- * None of these depend on a resolution-source field — the create form
- * no longer asks for one. The agent judges the market's own text and
- * the public reporting it finds.
+ * None of these depend on a resolution-source or criteria field. The
+ * agent judges the market's own question and the public reporting it
+ * finds.
  */
 
 export interface VerifyCheck {
@@ -46,9 +46,9 @@ export const VERIFY_CHECKS: { id: string; name: string; meaning: string }[] = [
       "A clear end date and time exists, and the question's own timeframe matches that end time.",
   },
   {
-    id: "criteria",
-    name: "Resolution criteria are precise",
+    id: "objective",
+    name: "Outcome is objective and measurable",
     meaning:
-      "Two strangers reading the criteria would agree on the outcome: the threshold, the deadline and what counts are all written down. No vague 'as reported' wording, no two reasonable readings.",
+      "The result is public and factual — a score, a price, an official announcement, a dated event — not an opinion, a matter of taste, or something only the creator can decide.",
   },
 ];

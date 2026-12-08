@@ -3,8 +3,8 @@
 /**
  * Betify paper ledger — the FALLBACK while devnet SOL is
  * unavailable (faucet capped), so the demo still works. On-chain is
- * the default: Belief and Predictions place real devnet swaps when
- * the test wallet has SOL for fees. One paper book, per-device
+ * the default: Predictions place real devnet swaps when the test
+ * wallet has SOL for fees. One paper book, per-device
  * in localStorage:
  *
  *  - Prediction trades: paper mUSDC (starts at 1,000, the same amount
@@ -38,6 +38,8 @@ export interface PaperPredictionTrade {
   /** Market YES price % at entry (0–100). */
   entryPricePct: number;
   createdAt: number;
+  /** "belief" only exists on rows saved before the Belief feature was
+   *  removed; nothing writes it any more. */
   source: "belief" | "manual";
   claimed?: boolean;
 }

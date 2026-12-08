@@ -40,11 +40,10 @@ import {
   PlusSignIcon,
   RefreshIcon,
   Search01Icon,
-  ShoppingCart01Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
-import { MarketBanner } from "@/components/market-banner";
+import { MarketThumb } from "@/components/market-banner";
 import { MarketImageField } from "@/components/market-image-field";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -831,7 +830,7 @@ export function PredictionMarkets({
   }
 
   // Paper bet on the selected market — the easy path when no real wallet
-  // is connected (no SOL needed). Same math as Belief's placePaper:
+  // is connected (no SOL needed). Tokens:
   // tokens come from the live pm-AMM quote, entry price is the YES %.
   // The trade lands in localStorage, so it shows in Positions at once
   // (useBetifyPaper listens for the change event there).
@@ -1888,30 +1887,40 @@ export function PredictionMarkets({
                       id={`market-${pda}`}
                       className="overflow-hidden rounded-2xl border-border/60 py-0 shadow-sm transition-shadow hover:shadow-md"
                     >
-                      {/* Cover image when the market has one (from D1),
-                          else the coin logo for the question. */}
-                      <MarketBanner
-                        imageUrl={liveImages.get(pda) ?? null}
-                        question={m.name}
-                      />
-                      <CardContent className="px-3.5 pb-3.5 pt-3">
-                        <div className="mb-1.5 flex items-start justify-between gap-2">
-                          <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-                            {m.name}
-                          </span>
-                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
-                            <HugeIcon icon={Clock01Icon} size={12} />
-                            {liveTimeLeft(m, nowMs)}
-                          </span>
-                        </div>
-                          {/* YES / NO as one joined group (same shape as
-                              the Live / Upcoming tabs). Tapping a side
-                              opens the trade dialog on that side. */}
-                          <ButtonGroup className="mb-1.5 w-full">
+                      <CardContent className="flex items-stretch p-0">
+                        {/* Left 20%: the market's own cover image at full
+                            card height, else the coin logo. The question
+                            and the YES / NO buttons own the other 80%. */}
+                        <MarketThumb
+                          imageUrl={liveImages.get(pda) ?? null}
+                          question={m.name}
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col p-3.5">
+                          <div className="mb-1 flex items-start justify-between gap-2">
+                            <span className="line-clamp-2 min-h-[2.75em] min-w-0 flex-1 text-[17px] font-semibold leading-snug">
+                              {m.name}
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                              <HugeIcon icon={Clock01Icon} size={12} />
+                              {liveTimeLeft(m, nowMs)}
+                            </span>
+                          </div>
+                          <div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-1 text-[11px] text-muted-foreground">
+                            <span className="whitespace-nowrap">
+                              By {creator.slice(0, 4)}…{creator.slice(-4)}
+                            </span>
+                            <span className="whitespace-nowrap tabular-nums">
+                              ~{formatUsdcRaw(m.state.x + m.state.y)} mUSDC liquidity
+                            </span>
+                          </div>
+                          {/* YES / NO as one slim joined group, directly
+                              under the creator/liquidity line at the
+                              bottom of the row. */}
+                          <ButtonGroup className="mt-1.5 w-full">
                             <Button
                               type="button"
                               variant="outline"
-                              className="h-8 flex-1 rounded-l-full border-transparent bg-emerald-500/90 px-2.5 text-xs font-semibold text-white hover:bg-emerald-500 hover:text-white"
+                              className="h-6 flex-1 rounded-l-full border-transparent bg-emerald-500/90 px-2 text-xs font-semibold text-white hover:bg-emerald-500 hover:text-white"
                               aria-label={`Trade YES at ${yesPct}%`}
                               onClick={() => openTrade(m, "yes")}
                             >
@@ -1921,7 +1930,7 @@ export function PredictionMarkets({
                             <Button
                               type="button"
                               variant="outline"
-                              className="h-8 flex-1 rounded-r-full border-transparent bg-red-500/90 px-2.5 text-xs font-semibold text-white hover:bg-red-500 hover:text-white"
+                              className="h-6 flex-1 rounded-r-full border-transparent bg-red-500/90 px-2 text-xs font-semibold text-white hover:bg-red-500 hover:text-white"
                               aria-label={`Trade NO at ${noPct}%`}
                               onClick={() => openTrade(m, "no")}
                             >
@@ -1929,24 +1938,7 @@ export function PredictionMarkets({
                               <span className="font-bold tabular-nums">{noPct}%</span>
                             </Button>
                           </ButtonGroup>
-                          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                            <span className="whitespace-nowrap tabular-nums">
-                              ~{formatUsdcRaw(m.state.x + m.state.y)} mUSDC liquidity
-                            </span>
-                            <span className="whitespace-nowrap">
-                              By {creator.slice(0, 4)}…{creator.slice(-4)}
-                            </span>
-                          </div>
-                          <div className="flex gap-2">
-                            <Button
-                              type="button"
-                              className="h-8 flex-1 rounded-full text-xs"
-                              onClick={() => openTrade(m, "yes")}
-                            >
-                              Trade
-                              <HugeIcon icon={ShoppingCart01Icon} size={13} />
-                            </Button>
-                          </div>
+                        </div>
                       </CardContent>
                     </Card>
                   );
@@ -1976,48 +1968,51 @@ export function PredictionMarkets({
               const canOpen = startMs <= nowMs;
               return (
                 <Card key={row.marketId} className="overflow-hidden py-0">
-                  <MarketBanner imageUrl={row.imageUrl} question={row.question} />
-                  <CardContent className="px-4 pb-3.5 pt-3">
-                    <div className="mb-1.5 flex items-start justify-between gap-2">
-                      <span className="min-w-0 flex-1 text-base font-semibold leading-snug">
-                        {row.question}
-                      </span>
-                      <Badge variant="outline">Upcoming</Badge>
+                  <CardContent className="flex items-stretch p-0">
+                    <MarketThumb imageUrl={row.imageUrl} question={row.question} />
+                    <div className="flex min-w-0 flex-1 flex-col p-3.5">
+                      <div className="mb-1.5 flex items-start justify-between gap-2">
+                        <span className="line-clamp-2 min-h-[2.75em] min-w-0 flex-1 text-[17px] font-semibold leading-snug">
+                          {row.question}
+                        </span>
+                        <Badge variant="outline">Upcoming</Badge>
+                      </div>
+                      <div className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                          <HugeIcon icon={Clock01Icon} size={12} />
+                          {canOpen
+                            ? "Starts now"
+                            : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
+                        </span>
+                        <span>Starts {new Date(startMs).toLocaleString()}</span>
+                        <span>Ends {new Date(row.expiresAt).toLocaleString()}</span>
+                        <span>
+                          By {row.creator.slice(0, 4)}…{row.creator.slice(-4)}
+                        </span>
+                      </div>
+                      {row.resolutionSource ? (
+                        <p className="mb-2 truncate text-[11px] text-muted-foreground">
+                          Decided by {row.resolutionSource}
+                        </p>
+                      ) : null}
+                      {isOwn ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 self-start rounded-full px-3 text-[11px]"
+                          disabled={!canOpen || openBusy}
+                          onClick={() => {
+                            setOpenRow(row);
+                            setOpenError(null);
+                            setOpenSig(null);
+                          }}
+                        >
+                          {canOpen
+                            ? "Open market"
+                            : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
+                        </Button>
+                      ) : null}
                     </div>
-                    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
-                        <HugeIcon icon={Clock01Icon} size={13} />
-                        {canOpen
-                          ? "Starts now"
-                          : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
-                      </span>
-                      <span>Starts {new Date(startMs).toLocaleString()}</span>
-                      <span>Ends {new Date(row.expiresAt).toLocaleString()}</span>
-                      <span>
-                        By {row.creator.slice(0, 4)}…{row.creator.slice(-4)}
-                      </span>
-                    </div>
-                    {row.resolutionSource ? (
-                      <p className="mb-2 truncate text-xs text-muted-foreground">
-                        Decided by {row.resolutionSource}
-                      </p>
-                    ) : null}
-                    {isOwn ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!canOpen || openBusy}
-                        onClick={() => {
-                          setOpenRow(row);
-                          setOpenError(null);
-                          setOpenSig(null);
-                        }}
-                      >
-                        {canOpen
-                          ? "Open market"
-                          : `Starts in ${formatTimeLeft(startsInSecs).replace(" left", "")}`}
-                      </Button>
-                    ) : null}
                   </CardContent>
                 </Card>
               );
@@ -2063,75 +2058,77 @@ export function PredictionMarkets({
                     stepsToShow.length > 0;
                   return (
                     <Card key={pda} className="overflow-hidden py-0">
-                      {row.imageUrl ? (
-                        <MarketBanner imageUrl={row.imageUrl} question={row.question} />
-                      ) : null}
-                      <CardContent className={row.imageUrl ? "px-4 pb-3.5 pt-3" : "px-4 py-3.5"}>
-                        <div className="mb-1.5 flex items-start justify-between gap-2">
-                          <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-                            {row.question}
-                          </span>
-                          {row.resolved ? (
-                            <Badge
-                              variant={
-                                row.verdict === "yes" ? "default" : "secondary"
-                              }
-                            >
-                              {row.verdict === "yes"
-                                ? "YES won"
-                                : row.verdict === "no"
-                                  ? "NO won"
-                                  : row.verdict === "cancel"
-                                    ? "Suspended"
-                                    : "Resolved"}
-                            </Badge>
-                          ) : waitMs > 0 ? (
-                            <Badge variant="outline">
-                              {`AI will decide in ${waitMin} min`}
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline">Waiting for AI to decide</Badge>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-                            <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
-                            {`Ended ${ended}`}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            {stepsToShow !== null && stepsToShow.length > 0 ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-8"
-                                onClick={() =>
-                                  setRunOpen((prev) => ({ ...prev, [pda]: !prev[pda] }))
+                      <div className="flex items-stretch">
+                        <MarketThumb imageUrl={row.imageUrl} question={row.question} />
+                        <div className="flex min-w-0 flex-1 flex-col p-3.5">
+                          <div className="mb-1.5 flex items-start justify-between gap-2">
+                            <span className="line-clamp-2 min-h-[2.75em] min-w-0 flex-1 text-[17px] font-semibold leading-snug">
+                              {row.question}
+                            </span>
+                            {row.resolved ? (
+                              <Badge
+                                variant={
+                                  row.verdict === "yes" ? "default" : "secondary"
                                 }
                               >
-                                {showRun ? "Hide agent run" : "View agent run"}
-                              </Button>
-                            ) : null}
-                            {!row.resolved && isOwn ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                className="h-8"
-                                disabled={aiResolving === pda}
-                                onClick={() => void aiResolveDbRow(row)}
-                              >
-                                {aiResolving === pda ? (
-                                  <Loader2Icon className="size-4 animate-spin" />
-                                ) : null}
-                                {aiResolving === pda ? "AI is deciding…" : "AI Resolve"}
-                              </Button>
-                            ) : null}
+                                {row.verdict === "yes"
+                                  ? "YES won"
+                                  : row.verdict === "no"
+                                    ? "NO won"
+                                    : row.verdict === "cancel"
+                                      ? "Suspended"
+                                      : "Resolved"}
+                              </Badge>
+                            ) : waitMs > 0 ? (
+                              <Badge variant="outline">
+                                {`AI will decide in ${waitMin} min`}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline">Waiting for AI to decide</Badge>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-muted-foreground">
+                              <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                              {`Ended ${ended}`}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {stepsToShow !== null && stepsToShow.length > 0 ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-[11px]"
+                                  onClick={() =>
+                                    setRunOpen((prev) => ({ ...prev, [pda]: !prev[pda] }))
+                                  }
+                                >
+                                  {showRun ? "Hide run" : "View run"}
+                                </Button>
+                              ) : null}
+                              {!row.resolved && isOwn ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="h-7 rounded-full px-3 text-[11px]"
+                                  disabled={aiResolving === pda}
+                                  onClick={() => void aiResolveDbRow(row)}
+                                >
+                                  {aiResolving === pda ? (
+                                    <Loader2Icon className="size-3.5 animate-spin" />
+                                  ) : null}
+                                  {aiResolving === pda ? "Deciding…" : "AI Resolve"}
+                                </Button>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
-                        {showRun && stepsToShow ? (
+                      </div>
+                      {showRun && stepsToShow ? (
+                        <div className="mt-0 border-t border-border/60 p-3">
                           <ResolverRun steps={stepsToShow} running={runActive === pda} />
-                        ) : null}
-                      </CardContent>
+                        </div>
+                      ) : null}
                     </Card>
                   );
                 })}
@@ -2147,19 +2144,22 @@ export function PredictionMarkets({
                     minute: "2-digit",
                   });
                   return (
-                    <Card key={entry.marketId} className="py-0">
-                      <CardContent className="px-4 py-3.5">
-                        <div className="mb-1.5 flex items-start justify-between gap-2">
-                          <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">
-                            {entry.question}
-                          </span>
-                          <Badge variant="outline">Ended</Badge>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-                            <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
-                            {`Ended ${ended}`}
-                          </span>
+                    <Card key={entry.marketId} className="overflow-hidden py-0">
+                      <CardContent className="flex items-stretch p-0">
+                        <MarketThumb imageUrl={null} question={entry.question} />
+                        <div className="flex min-w-0 flex-1 flex-col p-3.5">
+                          <div className="mb-1.5 flex items-start justify-between gap-2">
+                            <span className="line-clamp-2 min-h-[2.75em] min-w-0 flex-1 text-[17px] font-semibold leading-snug">
+                              {entry.question}
+                            </span>
+                            <Badge variant="outline">Ended</Badge>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-muted-foreground">
+                              <HugeIcon icon={Clock01Icon} size={12} className="shrink-0" />
+                              {`Ended ${ended}`}
+                            </span>
+                          </div>
                         </div>
                       </CardContent>
                     </Card>

@@ -1,49 +1,46 @@
 "use client";
 
+import * as React from "react";
 import {
   BotIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
   ClockIcon,
   CoinsIcon,
   FileTextIcon,
-  MinusIcon,
+  GlobeIcon,
+  LoaderCircleIcon,
   SearchIcon,
   SparklesIcon,
   XCircleIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
-import { Spinner } from "@/components/ui/spinner";
-import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from "@/components/ui/trace";
 import type { ResolverStep } from "@/lib/resolver";
 import { VERIFY_CHECKS } from "@/lib/verify-checks";
 import { cn } from "@/lib/utils";
 
 /**
- * VerifyRun — the Verify agent's run, as a shadcn card.
+ * VerifyRun — the Verify agent's run, built from the shadcn/ui AI
+ * Elements patterns rather than a bespoke card.
  *
- * Three stacked sections instead of one flat trace: the research the
- * agent did (searches, page reads, its own reasoning), the five checks
- * it must answer, and the verdict bar at the bottom. The checklist is
- * always visible — before the run it reads as the criteria, while the
- * agent works the rows stay pending, and afterwards each row carries
- * its pass/fail and the evidence that decided it.
+ *   Research  → Chain of Thought: one summary line ("Researched in 3
+ *               steps") that expands into the searches, page reads and
+ *               the agent's own reasoning, open while the run is live.
+ *   Checks    → Plan: the five checks are known up front, so they read
+ *               as done / failed once the agent answers them. Hidden
+ *               until then, so a fresh dialog is not an empty 0/5 list.
+ *   Verdict   → one tinted line under the checks.
+ *
+ * All of it is `Trace`, the primitive shadcn uses for every agent step,
+ * so the run matches Chat, Tool and the rest of the app.
  */
 export function VerifyRun({
   steps,
@@ -52,335 +49,362 @@ export function VerifyRun({
   steps: ResolverStep[];
   running?: boolean;
 }) {
-  const reasoning = steps.filter((s) => s.kind === "agent");
-  const tools = steps.filter((s) => s.kind === "tool");
-  const results = steps.filter((s) => s.kind === "result");
+  const research = React.useMemo(() => pairResearch(steps), [steps]);
   const reported = steps.filter((s) => s.kind === "check");
   const verdict = [...steps].reverse().find((s) => s.kind === "verdict");
 
-  const researchCount = tools.length + results.length;
+  const lookups = research.filter((r) => r.type === "tool").length;
   const passedCount = reported.filter((s) => s.passed).length;
-  const failedCount = reported.filter((s) => s.passed === false && !s.skipped).length;
 
-  const negative = Boolean(
-    verdict?.text.startsWith("Rejected") || verdict?.text.startsWith("Could not check"),
-  );
   const positive = Boolean(verdict?.text.startsWith("Approved"));
+  const negative = Boolean(
+    verdict?.text.startsWith("Rejected") ||
+      verdict?.text.startsWith("Could not check"),
+  );
 
   return (
-    <Card className="w-full gap-0 overflow-hidden border-border/70 py-0 shadow-none">
-      <div className="flex items-center gap-3 border-b border-border/60 bg-muted/40 px-3 py-2.5">
-        <span
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-full",
-            running
-              ? "bg-primary/10 text-primary"
-              : positive
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                : negative
-                  ? "bg-destructive/10 text-destructive"
-                  : "bg-muted text-muted-foreground",
-          )}
-        >
-          <BotIcon className="size-4" />
+    <div className="flex w-full min-w-0 flex-col gap-3 text-sm">
+      <div className="flex min-w-0 items-center gap-2">
+        <TraceIcon className="text-muted-foreground">
+          <BotIcon className="size-3.5" />
+        </TraceIcon>
+        <span className="text-[13px] font-medium text-foreground">
+          Verify agent
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm leading-none font-semibold">Verify agent</div>
-          <div className="mt-1 truncate text-xs text-muted-foreground">
-            {running
-              ? "Reading the web, then answering the five checks."
-              : researchCount > 0
-                ? `${researchCount} ${researchCount === 1 ? "lookup" : "lookups"} · ${passedCount}/${VERIFY_CHECKS.length} checks passed`
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {running
+            ? "Researching, then answering the five checks."
+            : lookups > 0
+              ? `${lookups} ${lookups === 1 ? "lookup" : "lookups"} · ${passedCount}/${VERIFY_CHECKS.length} checks passed`
+              : reported.length > 0
+                ? `${passedCount}/${VERIFY_CHECKS.length} checks passed`
                 : "Five checks before this market can be listed."}
+        </span>
+        {running ? (
+          <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+        ) : null}
+      </div>
+
+      {research.length > 0 ? (
+        <Research items={research} running={running} />
+      ) : null}
+
+      {reported.length > 0 ? (
+        <section className="flex min-w-0 flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Checks
+            </span>
+            <TraceDescription className="text-[11px]">
+              {passedCount} of {VERIFY_CHECKS.length} passed
+            </TraceDescription>
           </div>
-        </div>
-        <StatusPill
-          running={running}
-          positive={positive}
-          negative={negative}
-          failedCount={failedCount}
-        />
-      </div>
-
-      <div className="flex flex-col gap-4 px-3 py-3">
-        {researchCount > 0 || reasoning.length > 0 ? (
-          <section className="flex flex-col gap-1.5">
-            <SectionLabel>Research</SectionLabel>
-            <Trace className="gap-1 text-xs">
-              {steps.map((step, i) => {
-                if (step.kind === "agent") {
-                  return <ReasoningRow key={i} text={step.text} />;
-                }
-                if (step.kind === "tool") {
-                  return <ToolRow key={i} step={step} running={running} />;
-                }
-                if (step.kind === "result") {
-                  return <ResultRow key={i} step={step} />;
-                }
-                return null;
-              })}
-            </Trace>
-          </section>
-        ) : null}
-
-        {reported.length > 0 ? (
-          <section className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <SectionLabel>Checks</SectionLabel>
-              <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
-                {passedCount}/{VERIFY_CHECKS.length}
-              </span>
-            </div>
-            <ItemGroup className="gap-1">
-              {reported.map((s) => parseCheck(s)).map((row) => (
-                <CheckRow key={row.name} {...row} />
-              ))}
-            </ItemGroup>
-          </section>
-        ) : running ? (
-          <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-            <Spinner className="size-3.5" />
-            Working through the five checks…
-          </p>
-        ) : null}
-
-        {!running && !verdict && researchCount === 0 && reported.length === 0 ? (
-          <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-            <SparklesIcon className="size-3.5" />
-            Tap Verify to run these checks against the web.
-          </p>
-        ) : null}
-      </div>
+          <Trace className="gap-2">
+            {reported.map((step) => (
+              <CheckRow key={step.text} step={step} />
+            ))}
+          </Trace>
+        </section>
+      ) : running && research.length === 0 ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <LoaderCircleIcon className="size-3.5 animate-spin" />
+          Working through the five checks…
+        </p>
+      ) : null}
 
       {verdict ? (
         <div
           className={cn(
-            "flex items-start gap-2.5 border-t px-3 py-2.5 text-sm",
+            "flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs leading-snug font-medium",
             positive
-              ? "border-emerald-500/20 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+              ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
               : negative
-                ? "border-destructive/20 bg-destructive/5 text-destructive"
-                : "border-border/60 bg-muted/30 text-foreground",
+                ? "border-destructive/25 bg-destructive/5 text-destructive"
+                : "border-border bg-muted/40 text-foreground",
           )}
         >
           {positive ? (
-            <CheckCircle2Icon className="mt-0.5 size-4 shrink-0" />
+            <CheckCircle2Icon className="mt-px size-3.5 shrink-0" />
           ) : (
-            <XCircleIcon className="mt-0.5 size-4 shrink-0" />
+            <XCircleIcon className="mt-px size-3.5 shrink-0" />
           )}
-          <p className="min-w-0 font-medium leading-snug">{verdict.text}</p>
+          <p className="min-w-0">{verdict.text}</p>
         </div>
+      ) : !running && research.length === 0 ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <SparklesIcon className="size-3.5" />
+          Tap Verify to run these checks against the web.
+        </p>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
-type PillTone = "green" | "red" | "amber" | "blue" | "muted";
+/* ------------------------------------------------------------------ *
+ * Research — Chain of Thought
+ * ------------------------------------------------------------------ */
 
-const PILL_TONES: Record<PillTone, string> = {
-  green: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-  red: "border-destructive/30 bg-destructive/10 text-destructive",
-  amber: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-  blue: "border-primary/20 bg-primary/10 text-primary",
-  muted: "border-border bg-muted text-muted-foreground",
-};
+type Source = { title: string; url: string; snippet: string };
 
-function Pill({ tone, children }: { tone: PillTone; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap",
-        PILL_TONES[tone],
-      )}
-    >
-      {children}
-    </span>
-  );
+type ResearchItem =
+  | { type: "reasoning"; text: string }
+  | {
+      type: "tool";
+      tool: string;
+      /** Present tense, while the tool runs. */
+      text: string;
+      query?: string;
+      summary?: string;
+      sources: Source[];
+    };
+
+/**
+ * A tool call and the result that answers it arrive as two steps; the
+ * results belong to the call, so they are folded into it and render as
+ * its expanded content. Consecutive reasoning text is merged so the
+ * collapsed line is a single "Reasoned about the market".
+ */
+function pairResearch(steps: ResolverStep[]): ResearchItem[] {
+  const items: ResearchItem[] = [];
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+
+    if (step.kind === "agent") {
+      const last = items[items.length - 1];
+      if (last?.type === "reasoning") {
+        last.text = `${last.text}\n\n${step.text}`;
+      } else {
+        items.push({ type: "reasoning", text: step.text });
+      }
+      continue;
+    }
+
+    if (step.kind === "tool") {
+      const next = steps[i + 1];
+      const result = next?.kind === "result" ? next : undefined;
+      if (result) i++;
+      items.push({
+        type: "tool",
+        tool: step.tool ?? "web_search",
+        text: step.text,
+        query: step.query,
+        summary: result?.text,
+        sources: result?.sources ?? [],
+      });
+      continue;
+    }
+
+    if (step.kind === "result") {
+      items.push({
+        type: "tool",
+        tool: step.tool ?? "web_search",
+        text: step.text,
+        query: step.query,
+        summary: step.text,
+        sources: step.sources ?? [],
+      });
+    }
+  }
+  return items;
 }
 
-function StatusPill({
+function Research({
+  items,
   running,
-  positive,
-  negative,
-  failedCount,
 }: {
+  items: ResearchItem[];
   running?: boolean;
-  positive: boolean;
-  negative: boolean;
-  failedCount: number;
 }) {
-  if (running) {
-    return (
-      <Pill tone="blue">
-        <Spinner className="size-3" />
-        Working
-      </Pill>
-    );
-  }
-  if (positive) {
-    return (
-      <Pill tone="green">
-        <CheckCircle2Icon className="size-3" />
-        Approved
-      </Pill>
-    );
-  }
-  if (negative) {
-    return failedCount > 0 ? (
-      <Pill tone="red">
-        <XCircleIcon className="size-3" />
-        {failedCount} failed
-      </Pill>
-    ) : (
-      <Pill tone="amber">
-        <XCircleIcon className="size-3" />
-        Couldn&apos;t check
-      </Pill>
-    );
-  }
-  return <Pill tone="muted">Ready</Pill>;
-}
+  // Open while the run is live, closed once it ends — the verdict is the
+  // point of a finished run, the searches are the footnote.
+  const [open, setOpen] = React.useState<boolean>();
+  const lookups = items.filter((item) => item.type === "tool").length;
 
-function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-      {children}
-    </span>
+    <Trace>
+      <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
+        <TraceCollapsibleTrigger>
+          <TraceLine status={running ? "running" : undefined}>
+            <TraceIcon>
+              {running ? (
+                <LoaderCircleIcon className="size-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2Icon className="size-3.5" />
+              )}
+            </TraceIcon>
+            <TraceTitle>
+              {running
+                ? "Researching"
+                : lookups > 0
+                  ? `Researched in ${lookups} ${lookups === 1 ? "step" : "steps"}`
+                  : "Reviewed the question"}
+            </TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent forceMount>
+          <Trace className="gap-1.5 pl-5 text-xs">
+            {items.map((item, index) =>
+              item.type === "reasoning" ? (
+                <ReasoningRow key={`r-${index}`} text={item.text} />
+              ) : (
+                <ToolRow
+                  key={`t-${index}`}
+                  item={item}
+                  running={running && index === items.length - 1}
+                />
+              ),
+            )}
+          </Trace>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
   );
 }
 
 function ReasoningRow({ text }: { text: string }) {
   return (
-    <Collapsible className="group/reasoning">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground transition-colors hover:text-foreground">
-        <BotIcon className="size-3.5 shrink-0" />
-        <span className="truncate">Reasoning</span>
-        <ChevronDownIcon className="ml-auto size-3.5 shrink-0 transition-transform group-data-[state=open]/reasoning:rotate-180" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pb-1 pl-6 text-xs leading-relaxed text-muted-foreground">
-        <p className="px-1">{text}</p>
-      </CollapsibleContent>
-    </Collapsible>
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine>
+          <TraceIcon>
+            <BotIcon className="size-3.5" />
+          </TraceIcon>
+          <TraceTitle>Reasoned about the market</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <p className="mt-1 mb-1 px-5 whitespace-pre-wrap text-xs leading-relaxed">
+          {text}
+        </p>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 
-function ToolRow({ step, running }: { step: ResolverStep; running?: boolean }) {
-  const tool = step.tool ?? "web_search";
+function ToolRow({
+  item,
+  running,
+}: {
+  item: Extract<ResearchItem, { type: "tool" }>;
+  running?: boolean;
+}) {
+  const tool = item.tool;
   const isTime = tool === "current_time" || tool === "get_time";
   const isPrice = tool === "coin_price" || tool === "get_price";
   const isRead = tool === "read_page";
-  const Icon = isTime ? ClockIcon : isPrice ? CoinsIcon : isRead ? FileTextIcon : SearchIcon;
-  const label = isTime
-    ? "Read the clock"
+  const Icon = isTime
+    ? ClockIcon
     : isPrice
-      ? "Read the coin price"
+      ? CoinsIcon
       : isRead
-        ? "Read"
-        : "Searched";
+        ? FileTextIcon
+        : SearchIcon;
 
-  return (
-    <TraceLine status={running ? "running" : undefined} className="px-1 py-1">
-      <TraceIcon className="mr-2">
+  const line = (
+    <TraceLine status={running ? "running" : undefined}>
+      <TraceIcon>
         <Icon className="size-3.5" />
       </TraceIcon>
-      <TraceTitle>
-        {label}
-        <span className="text-muted-foreground/70"> {step.query ?? step.text}</span>
-      </TraceTitle>
+      <TraceTitle>{running ? item.text : doneTitle(item)}</TraceTitle>
+      {!running && item.sources.length > 0 ? (
+        <TraceDescription>{item.sources.length}</TraceDescription>
+      ) : null}
     </TraceLine>
   );
-}
 
-function ResultRow({ step }: { step: ResolverStep }) {
-  const sources = step.sources ?? [];
-
-  if (sources.length === 0) {
-    return (
-      <TraceLine status="pending" className="px-1 py-1">
-        <TraceIcon className="mr-2">
-          <SearchIcon className="size-3.5" />
-        </TraceIcon>
-        <TraceTitle>{step.text}</TraceTitle>
-      </TraceLine>
-    );
-  }
+  if (item.sources.length === 0) return line;
 
   return (
-    <Collapsible className="group/result">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground transition-colors hover:text-foreground">
-        <SearchIcon className="size-3.5 shrink-0" />
-        <span className="truncate">{step.text}</span>
-        <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px] font-normal">
-          {sources.length}
-        </Badge>
-        <ChevronDownIcon className="ml-auto size-3.5 shrink-0 transition-transform group-data-[state=open]/result:rotate-180" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pl-6">
-        <div className="mt-1 mb-1 flex flex-col gap-2 rounded-md border border-border/60 bg-muted/30 p-2">
-          {sources.map((s) => (
-            <div key={s.url} className="min-w-0">
-              <a
-                href={s.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block truncate text-xs font-medium text-primary underline-offset-2 hover:underline"
-              >
-                {s.title || s.url}
-              </a>
-              {s.snippet ? (
-                <p className="line-clamp-2 text-[11px] text-muted-foreground">{s.snippet}</p>
-              ) : null}
-            </div>
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <Trace className="gap-1 pl-5">
+          {item.sources.map((source) => (
+            <a
+              key={source.url}
+              href={source.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <TraceLine>
+                <TraceIcon>
+                  <GlobeIcon className="size-3.5" />
+                </TraceIcon>
+                <TraceTitle>{source.title || source.url}</TraceTitle>
+                <TraceDescription>{hostname(source.url)}</TraceDescription>
+              </TraceLine>
+            </a>
           ))}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+        </Trace>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 
-type CheckState = "pass" | "fail" | "skip";
-
-type CheckRowProps = {
-  name: string;
-  reason: string;
-  state: CheckState;
-};
-
-function parseCheck(step: ResolverStep): CheckRowProps {
-  const text = step.text ?? "";
-  const split = text.indexOf(" — ");
-  const name = split >= 0 ? text.slice(0, split) : text;
-  const reason = split >= 0 ? text.slice(split + 3) : "";
-  return {
-    name,
-    reason,
-    state: step.skipped ? "skip" : step.passed ? "pass" : "fail",
-  };
+/** Past tense, once the step is done — the docs' Chain of Thought tense. */
+function doneTitle(item: Extract<ResearchItem, { type: "tool" }>) {
+  const query = item.query?.trim();
+  if (item.tool === "current_time" || item.tool === "get_time") {
+    return "Read the clock";
+  }
+  if (item.tool === "coin_price" || item.tool === "get_price") {
+    return query ? `Read the ${query} price` : "Read the coin price";
+  }
+  if (item.tool === "read_page") {
+    return query ? `Read ${hostname(query)}` : "Read a page";
+  }
+  return query ? `Searched the web for ${query}` : "Searched the web";
 }
 
-function CheckRow({ name, reason, state }: CheckRowProps) {
+function hostname(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Checks — Plan
+ * ------------------------------------------------------------------ */
+
+function CheckRow({ step }: { step: ResolverStep }) {
+  const split = step.text.indexOf(" — ");
+  const name = split >= 0 ? step.text.slice(0, split) : step.text;
+  const reason = split >= 0 ? step.text.slice(split + 3) : "";
+  const skipped = Boolean(step.skipped);
+  const passed = Boolean(step.passed);
+
   return (
-    <Item variant="muted" size="sm" className="gap-2.5 rounded-md px-2.5 py-1.5">
-      <ItemMedia>
-        {state === "pass" ? (
-          <CheckCircle2Icon className="size-4 text-emerald-600 dark:text-emerald-400" />
-        ) : state === "fail" ? (
-          <XCircleIcon className="size-4 text-destructive" />
-        ) : (
-          <MinusIcon className="size-4 text-muted-foreground" />
+    <div className="flex min-w-0 items-start gap-2">
+      <TraceIcon
+        className={cn(
+          "mt-0.5",
+          skipped
+            ? "text-muted-foreground"
+            : passed
+              ? "text-emerald-600 dark:text-emerald-400"
+              : "text-destructive",
         )}
-      </ItemMedia>
-      <ItemContent className="gap-0.5">
-        <ItemTitle className="text-[13px] leading-tight">{name}</ItemTitle>
+      >
+        {skipped ? (
+          <ClockIcon className="size-3.5" />
+        ) : passed ? (
+          <CheckCircle2Icon className="size-3.5" />
+        ) : (
+          <XCircleIcon className="size-3.5" />
+        )}
+      </TraceIcon>
+      <div className="min-w-0">
+        <div className="text-xs leading-tight font-medium text-foreground">
+          {name}
+        </div>
         {reason ? (
-          <ItemDescription className="text-[11px] leading-snug">{reason}</ItemDescription>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            {reason}
+          </p>
         ) : null}
-      </ItemContent>
-      <ItemActions>
-        <Pill tone={state === "pass" ? "green" : state === "fail" ? "red" : "muted"}>
-          {state === "pass" ? "Pass" : state === "fail" ? "Fail" : "N/A"}
-        </Pill>
-      </ItemActions>
-    </Item>
+      </div>
+    </div>
   );
 }

@@ -18,7 +18,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { StockSearch } from "@/components/stock-search";
 import { PredictionMarkets } from "@/components/prediction-markets";
-import { BeliefAgent } from "@/components/belief-agent";
 import { PositionsView } from "@/components/positions-view";
 import { NewsWirePanel, TIME_RANGES } from "@/components/news-wire-panel";
 import { INDUSTRIES } from "@/app/api/news/wire/route";
@@ -28,7 +27,7 @@ import { stockBySymbol, type Stock } from "@/lib/stocks";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useRouter } from "next/navigation";
 
-type View = "predictions" | "belief" | "positions" | "news" | "ai" | "settings";
+type View = "predictions" | "positions" | "news" | "ai" | "settings";
 
 const APP_STATE_KEY = "stock-app-state";
 
@@ -140,7 +139,6 @@ export default function Home() {
           if (
             (first || !viewTouchedRef.current) &&
             (parsed.view === "predictions" ||
-              parsed.view === "belief" ||
               parsed.view === "positions" ||
               parsed.view === "news" ||
               parsed.view === "ai" ||
@@ -232,7 +230,6 @@ export default function Home() {
 
   const VIEWS: Array<{ id: View; label: string; icon: React.ReactNode }> = [
     { id: "predictions", label: "Predictions", icon: <HugeIcon icon={Target01Icon} size={21} /> },
-    { id: "belief", label: "Belief", icon: <HugeIcon icon={ArtificialIntelligence01Icon} size={21} /> },
     { id: "positions", label: "Positions", icon: <HugeIcon icon={Wallet01Icon} size={21} /> },
     { id: "news", label: "News", icon: <HugeIcon icon={News01Icon} size={21} /> },
     { id: "ai", label: "Betify Predict God", icon: <HugeIcon icon={AiChat02Icon} size={21} /> },
@@ -371,8 +368,6 @@ export default function Home() {
           </div>
           {view === "predictions" ? (
             <PredictionMarkets focusPda={focusPda} onFocusConsumed={consumeFocus} />
-          ) : view === "belief" ? (
-            <BeliefAgent onNavigate={(v) => setView(v)} />
           ) : view === "positions" ? (
             <PositionsView onNavigate={(v) => setView(v)} />
           ) : view === "ai" ? null

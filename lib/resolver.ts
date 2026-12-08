@@ -29,8 +29,7 @@
  * key is a Worker secret, never in the browser). The coin price goes
  * through /api/coin-price (CoinGecko/Yahoo, keyless). The verdict
  * comes from the Kilo Gateway free model (`kilo-auto/free`, anonymous
- * — no key), same as the belief agent, the gatekeeper, and the
- * verifier. On any failure it fails to CANCEL — the resolver never
+ * — no key), same as the verifier. On any failure it fails to CANCEL — the resolver never
  * guesses a winner. A broken check (search down, judge unreachable)
  * is reported as an ERROR, distinct from a real CANCEL, so the caller
  * can retry instead of recording a false cancellation.

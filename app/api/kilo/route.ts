@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 /**
  * POST /api/kilo — same-origin proxy for the Kilo Gateway chat endpoint.
  *
- * Why this exists: the agents in `lib/verifier-agent.ts`, `resolver.ts`,
- * `gatekeeper.ts` and `belief-agent.ts` run in the browser, and the
+ * Why this exists: the agents in `lib/verifier-agent.ts` and
+ * `resolver.ts` run in the browser, and the
  * gateway at https://ai-gateway.kilo.ai does NOT answer the CORS
  * preflight with `access-control-allow-origin`, so a direct `fetch`
  * from the page is killed by the browser (`net::ERR_FAILED`, "blocked

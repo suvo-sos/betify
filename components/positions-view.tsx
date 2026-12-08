@@ -11,8 +11,10 @@ import { Separator } from "@/components/ui/separator";
 import { Wallet01Icon } from "@hugeicons/core-free-icons";
 import { HugeIcon } from "@/components/huge-icon";
 import { useWallet } from "@solana/wallet-adapter-react";
+import type { PmAmmClient } from "@pm-amm/sdk";
 import { useBurnerWallet } from "@/lib/useBurnerWallet";
 import {
+  createClientFromWalletAdapter,
   fetchLiveMarkets,
   fetchPositions,
   fetchResolvedMarkets,
@@ -56,27 +58,49 @@ interface PayoutRow {
   claimed: boolean;
 }
 
+type AccountId = "wallet" | "trading";
+
+interface Account {
+  id: AccountId;
+  label: string;
+  publicKey: PublicKey;
+  client: PmAmmClient;
+}
+
+/** One on-chain position, tagged with the account that holds it. */
+interface AccountPosition {
+  market: LiveMarket;
+  pos: MarketPosition;
+  account: AccountId;
+}
+
 /**
- * Positions — one dashboard for everything you hold:
- * paper prediction trades and on-chain burner positions.
+ * Positions — one dashboard for everything the user holds, whichever
+ * wallet they are on: the paper book (trading account, mUSDC) and the
+ * on-chain positions of BOTH accounts — the connected wallet and the
+ * app's devnet trading account. Nothing is hidden behind "are you
+ * connected": every position shows its status and where it lives.
  */
 export function PositionsView({
   onNavigate,
 }: {
-  onNavigate?: (view: "predictions" | "belief") => void;
+  onNavigate?: (view: "predictions") => void;
 }) {
   const paper = useBetifyPaper();
-  // A real wallet connected via the adapter (Phantom / Solflare /
-  // MetaMask) hides all paper trading UI — paper is only for users
-  // who skipped login. The burner wallet does NOT count here.
-  const { connected } = useWallet();
+  // Both books are always shown. A connected wallet used to hide the
+  // paper book, which made positions vanish from this page the moment
+  // someone logged in; the paper trades are the user's positions too,
+  // so they stay listed next to the on-chain ones.
+  const wallet = useWallet();
   const burner = useBurnerWallet({ storageKey: "betify-burner" });
   // Live clock for the market countdowns (absolute on-chain end time —
   // same live countdown every user sees).
   const nowMs = useNow();
   const [markets, setMarkets] = useState<LiveMarket[]>([]);
   const [resolved, setResolved] = useState<LiveMarket[]>([]);
-  const [onChain, setOnChain] = useState<Map<string, MarketPosition>>(new Map());
+  const [accountPositions, setAccountPositions] = useState<
+    { id: AccountId; positions: Map<string, MarketPosition> }[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -84,6 +108,36 @@ export function PositionsView({
 
   const burnerPublicKey = burner.publicKey;
   const burnerClient = burner.client;
+  const walletClient = useMemo(
+    () => createClientFromWalletAdapter(wallet),
+    // The adapter object is re-created on every render; its parts are not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [wallet.publicKey, wallet.signTransaction, wallet.signAllTransactions],
+  );
+
+  // Every account worth reading: the connected wallet (it can hold devnet
+  // positions if the user switched networks) and the app's trading
+  // account. Both are read with the same code path.
+  const accounts = useMemo(() => {
+    const list: Account[] = [];
+    if (wallet.publicKey && walletClient) {
+      list.push({
+        id: "wallet",
+        label: "Connected wallet",
+        publicKey: wallet.publicKey,
+        client: walletClient,
+      });
+    }
+    if (burnerPublicKey && burnerClient) {
+      list.push({
+        id: "trading",
+        label: "Trading account",
+        publicKey: burnerPublicKey,
+        client: burnerClient,
+      });
+    }
+    return list;
+  }, [wallet.publicKey, walletClient, burnerPublicKey, burnerClient]);
   // D1 verdicts (YES/NO/cancel) for recently ended markets, from GET
   // /api/markets/recent — settles paper trades whose market was
   // decided by the agent but never settled on-chain (see
@@ -91,7 +145,7 @@ export function PositionsView({
   const [dbVerdicts, setDbVerdicts] = useState<Map<string, "yes" | "no" | "cancel">>(new Map());
   // Your winnings: on-chain payouts computed after each verdict
   // (payout = winning-side shares, each token worth 1 mUSDC).
-  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
+  const [payouts, setPayouts] = useState<(PayoutRow & { account: AccountId })[]>([]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -102,10 +156,16 @@ export function PositionsView({
       ]);
       setMarkets(live);
       setResolved(res);
-      if (burnerPublicKey) {
-        const pos = await fetchPositions(client, [...live, ...res], burnerPublicKey);
-        setOnChain(pos);
-      }
+      const all = [...live, ...res];
+      // Read every account's positions, not just the trading account:
+      // the page shows both books whatever wallet the user is on.
+      const read = await Promise.all(
+        accounts.map(async (a) => ({
+          id: a.id,
+          positions: await fetchPositions(client, all, a.publicKey),
+        })),
+      );
+      setAccountPositions(read);
     } catch {
       // keep last data on a failed poll
     } finally {
@@ -131,20 +191,23 @@ export function PositionsView({
     } catch {
       // keep last verdicts on a failed poll
     }
-    if (burnerPublicKey) {
-      try {
-        const res = await fetch(
-          `/api/payouts?user=${encodeURIComponent(burnerPublicKey.toBase58())}`,
-        );
-        if (res.ok) {
+    // Payouts are per user, so ask once per account and tag each row.
+    try {
+      const perAccount = await Promise.all(
+        accounts.map(async (a) => {
+          const res = await fetch(
+            `/api/payouts?user=${encodeURIComponent(a.publicKey.toBase58())}`,
+          );
+          if (!res.ok) return [];
           const data = (await res.json()) as { payouts?: PayoutRow[] };
-          setPayouts(data.payouts ?? []);
-        }
-      } catch {
-        // keep last payouts on a failed poll
-      }
+          return (data.payouts ?? []).map((row) => ({ ...row, account: a.id }));
+        }),
+      );
+      setPayouts(perAccount.flat());
+    } catch {
+      // keep last payouts on a failed poll
     }
-  }, [burnerPublicKey]);
+  }, [accounts]);
 
   const loadRef = useRef(loadAll);
   loadRef.current = loadAll;
@@ -183,13 +246,20 @@ export function PositionsView({
   const grandPnl = predValuation.pnl;
 
   const onChainRows = useMemo(() => {
-    const rows: { market: LiveMarket; pos: MarketPosition }[] = [];
-    for (const [key, pos] of onChain) {
-      const market = byPda.get(key);
-      if (market && (pos.yes > 0 || pos.no > 0)) rows.push({ market, pos });
+    const rows: AccountPosition[] = [];
+    for (const entry of accountPositions) {
+      for (const [key, pos] of entry.positions) {
+        const market = byPda.get(key);
+        if (market && (pos.yes > 0 || pos.no > 0)) {
+          rows.push({ market, pos, account: entry.id });
+        }
+      }
     }
     return rows;
-  }, [onChain, byPda]);
+  }, [accountPositions, byPda]);
+
+  const accountLabel = (id: AccountId) =>
+    id === "wallet" ? "Connected wallet" : "Trading account";
 
   async function claimPaper(trade: PaperPredictionTrade, refund = false) {
     const key = `paper-claim:${trade.id}`;
@@ -206,29 +276,30 @@ export function PositionsView({
     }
   }
 
-  async function claimOnChain(market: LiveMarket) {
-    if (!burnerClient) return;
-    const key = `claim:${market.pda.toBase58()}`;
+  /** Claim with the account that owns the position: the connected
+   *  wallet signs for its own positions, the trading account for its. */
+  async function claimOnChain(market: LiveMarket, accountId: AccountId) {
+    const account = accounts.find((a) => a.id === accountId);
+    if (!account) return;
+    const key = `claim:${accountId}:${market.pda.toBase58()}`;
     setActionBusy(key);
     setActionError(null);
     setActionSig(null);
     try {
-      const sig = await burnerClient.send.claimWinnings(market.pda);
+      const sig = await account.client.send.claimWinnings(market.pda);
       setActionSig(sig);
       // Mark the D1 payout row claimed too — the on-chain claim does
       // not touch D1, and without this "Your winnings" keeps showing
       // the payout as unclaimed after it was already paid.
-      if (burnerPublicKey) {
-        await fetch("/api/payouts/claim", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            marketId: market.pda.toBase58(),
-            user: burnerPublicKey.toBase58(),
-          }),
-        }).catch((e) => console.error("payout claim mark failed", e));
-      }
-      await burner.refresh();
+      await fetch("/api/payouts/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketId: market.pda.toBase58(),
+          user: account.publicKey.toBase58(),
+        }),
+      }).catch((e) => console.error("payout claim mark failed", e));
+      if (accountId === "trading") await burner.refresh();
       await loadAll();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
@@ -243,14 +314,15 @@ export function PositionsView({
    * succeeds, mark the payout claimed in D1 so it never shows as
    * unclaimed again.
    */
-  async function claimPayout(payout: PayoutRow) {
-    if (!burnerClient || !burnerPublicKey) return;
-    const key = `claim:${payout.marketId}`;
+  async function claimPayout(payout: PayoutRow & { account: AccountId }) {
+    const account = accounts.find((a) => a.id === payout.account);
+    if (!account) return;
+    const key = `claim:${payout.account}:${payout.marketId}`;
     setActionBusy(key);
     setActionError(null);
     setActionSig(null);
     try {
-      const sig = await burnerClient.send.claimWinnings(
+      const sig = await account.client.send.claimWinnings(
         new PublicKey(payout.marketId),
       );
       setActionSig(sig);
@@ -259,10 +331,10 @@ export function PositionsView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           marketId: payout.marketId,
-          user: burnerPublicKey.toBase58(),
+          user: account.publicKey.toBase58(),
         }),
       }).catch((e) => console.error("payout claim mark failed", e));
-      await burner.refresh();
+      if (payout.account === "trading") await burner.refresh();
       await loadAll();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
@@ -271,20 +343,18 @@ export function PositionsView({
     }
   }
 
-  const hasAnything = connected
-    ? onChainRows.length > 0 || payouts.length > 0
-    : paper.predTrades.length > 0 || onChainRows.length > 0 || payouts.length > 0;
+  const hasAnything =
+    paper.predTrades.length > 0 || onChainRows.length > 0 || payouts.length > 0;
 
   return (
     <div className="h-full overflow-y-auto bg-background px-3 py-4 sm:px-4">
       <div className="mx-auto w-full max-w-2xl">
         <div className="mb-3 flex items-center gap-2 px-1">
           <h2 className="flex-1 text-base font-bold">Positions</h2>
-          <Badge variant="secondary">{connected ? "devnet" : "paper + devnet"}</Badge>
+          <Badge variant="secondary">paper + devnet</Badge>
         </div>
 
-        {/* Totals — paper-based, hidden with a real wallet connected. */}
-        {!connected ? (
+        {/* Totals — the paper book, always shown. */}
         <div className="mb-3 grid grid-cols-2 gap-2">
           <Card className="py-0">
             <CardContent className="px-3 py-3">
@@ -309,14 +379,11 @@ export function PositionsView({
             </CardContent>
           </Card>
         </div>
-        ) : null}
 
-        {!connected ? (
         <p className="mb-3 px-1 text-xs text-muted-foreground">
-          Paper trades are the fallback while devnet SOL is unavailable — on-chain
-          positions appear here once the test wallet can send transactions.
+          Paper trades and on-chain positions both count as your positions —
+          the paper book is the fallback while devnet SOL is unavailable.
         </p>
-        ) : null}
 
         {loading && !hasAnything ? (
           <p className="px-1 text-sm text-muted-foreground">Loading positions…</p>
@@ -326,17 +393,12 @@ export function PositionsView({
               <HugeIcon icon={Wallet01Icon} size={28} className="mx-auto mb-2 text-muted-foreground" />
               <p className="mb-1 text-sm font-semibold">No positions yet</p>
               <p className="mb-3 text-sm text-muted-foreground">
-                Place your first trade — a belief or a prediction market.
+                Place your first trade on a prediction market.
               </p>
               {onNavigate ? (
-                <div className="flex justify-center gap-2">
-                  <Button type="button" size="sm" onClick={() => onNavigate("belief")}>
-                    Belief
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("predictions")}>
-                    Predictions
-                  </Button>
-                </div>
+                <Button type="button" size="sm" onClick={() => onNavigate("predictions")}>
+                  Browse markets
+                </Button>
               ) : null}
             </CardContent>
           </Card>
@@ -369,7 +431,10 @@ export function PositionsView({
                 <h2 className="mb-2 px-1 text-base font-bold">Your winnings</h2>
                 <div className="flex flex-col gap-2">
                   {payouts.map((payout) => (
-                    <Card key={`${payout.marketId}:${payout.side}`} className="py-0">
+                    <Card
+                      key={`${payout.account}:${payout.marketId}:${payout.side}`}
+                      className="py-0"
+                    >
                       <CardContent className="flex items-center justify-between gap-2 px-4 py-3">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold leading-snug">
@@ -382,6 +447,9 @@ export function PositionsView({
                               ${payout.payoutUsdc.toFixed(2)}
                             </span>
                           </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {accountLabel(payout.account)}
+                          </p>
                         </div>
                         {payout.claimed ? (
                           <Badge variant="secondary">Claimed</Badge>
@@ -390,10 +458,14 @@ export function PositionsView({
                             type="button"
                             size="sm"
                             className="h-8 shrink-0"
-                            disabled={actionBusy === `claim:${payout.marketId}`}
+                            disabled={
+                              actionBusy ===
+                              `claim:${payout.account}:${payout.marketId}`
+                            }
                             onClick={() => void claimPayout(payout)}
                           >
-                            {actionBusy === `claim:${payout.marketId}` ? (
+                            {actionBusy ===
+                            `claim:${payout.account}:${payout.marketId}` ? (
                               <Loader2Icon className="size-4 animate-spin" />
                             ) : null}
                             Claim ${payout.payoutUsdc.toFixed(2)}
@@ -406,8 +478,8 @@ export function PositionsView({
               </div>
             ) : null}
 
-            {/* Paper prediction trades — hidden with a real wallet connected. */}
-            {!connected && paper.predTrades.length > 0 ? (
+            {/* Paper prediction trades — always listed. */}
+            {paper.predTrades.length > 0 ? (
               <>
                 <h2 className="mb-2 px-1 text-base font-bold">
                   Prediction trades <span className="text-sm font-normal text-muted-foreground">(paper mUSDC · balance {paper.paperUsdc.toFixed(2)})</span>
@@ -475,16 +547,20 @@ export function PositionsView({
               <>
                 <Separator className="my-4" />
                 <h2 className="mb-2 px-1 text-base font-bold">
-                  On-chain <span className="text-sm font-normal text-muted-foreground">(devnet test wallet)</span>
+                  On-chain <span className="text-sm font-normal text-muted-foreground">(connected wallet + trading account)</span>
                 </h2>
                 <div className="flex flex-col gap-2">
-                  {onChainRows.map(({ market, pos }) => {
+                  {onChainRows.map(({ market, pos, account }) => {
                     const winner = market.state.winner;
                     const won =
                       market.account.resolved &&
                       ((winner === "yes" && pos.yes > 0) || (winner === "no" && pos.no > 0));
+                    const busyKey = `claim:${account}:${market.pda.toBase58()}`;
                     return (
-                      <Card key={market.pda.toBase58()} className="py-0">
+                      <Card
+                        key={`${account}:${market.pda.toBase58()}`}
+                        className="py-0"
+                      >
                         <CardContent className="px-4 py-3.5">
                           <div className="mb-1 flex items-start justify-between gap-2">
                             <span className="min-w-0 flex-1 text-sm font-semibold leading-snug">{market.name}</span>
@@ -500,19 +576,22 @@ export function PositionsView({
                               <Badge variant="outline">{liveTimeLeft(market, nowMs)}</Badge>
                             )}
                           </div>
-                          <div className="mb-2 flex gap-3 text-sm tabular-nums">
+                          <div className="mb-1 flex gap-3 text-sm tabular-nums">
                             <span className="text-emerald-600">YES {formatUsdcRaw(pos.yes)}</span>
                             <span className="text-red-500">NO {formatUsdcRaw(pos.no)}</span>
                           </div>
+                          <p className="mb-2 text-[11px] text-muted-foreground">
+                            {accountLabel(account)}
+                          </p>
                           {won ? (
                             <Button
                               type="button"
                               size="sm"
                               className="h-8"
-                              disabled={actionBusy === `claim:${market.pda.toBase58()}`}
-                              onClick={() => void claimOnChain(market)}
+                              disabled={actionBusy === busyKey}
+                              onClick={() => void claimOnChain(market, account)}
                             >
-                              {actionBusy === `claim:${market.pda.toBase58()}` ? (
+                              {actionBusy === busyKey ? (
                                 <Loader2Icon className="size-4 animate-spin" />
                               ) : null}
                               Claim winnings

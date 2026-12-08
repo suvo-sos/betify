@@ -2,7 +2,6 @@
 
 import {
   AiChat02Icon,
-  ArtificialIntelligence01Icon,
   Logout01Icon,
   News01Icon,
   Settings01Icon,
@@ -31,7 +30,6 @@ import {
 
 export type HomeView =
   | "predictions"
-  | "belief"
   | "positions"
   | "news"
   | "ai"
@@ -45,7 +43,6 @@ const VIEWS: Array<{
   icon: typeof Target01Icon;
 }> = [
   { id: "predictions", label: "Predictions", icon: Target01Icon },
-  { id: "belief", label: "Belief", icon: ArtificialIntelligence01Icon },
   { id: "positions", label: "Positions", icon: Wallet01Icon },
   { id: "news", label: "News", icon: News01Icon },
 ];

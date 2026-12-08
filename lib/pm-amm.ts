@@ -97,7 +97,7 @@ export interface LiveMarket {
  */
 const MULTI_ACCOUNT_LIMIT = 100;
 /** The public devnet RPC 429s on bursts, so share one fetch between the
- * Predictions / Positions / Belief views and keep the result briefly. */
+ * Predictions / Positions views and keep the result briefly. */
 const MARKET_CACHE_TTL_MS = 20_000;
 const BATCH_DELAY_MS = 150;
 

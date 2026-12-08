@@ -20,7 +20,7 @@ import { PmAmmClient, decodeName } from "@pm-amm/sdk";
 import type { MarketAccount } from "@pm-amm/sdk";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import { DEVNET } from "./burner";
-import { marketState, type MarketState } from "./pm-amm-helpers";
+import { fetchMarkets, marketState, type MarketState } from "./pm-amm-helpers";
 
 export { DEVNET };
 export const PM_AMM_PROGRAM_ID = DEVNET.programId;
@@ -194,6 +194,47 @@ export async function fetchLiveMarkets(
     .filter((m) => !m.account.resolved && !m.state.expired && m.state.secondsLeft > 0)
     .sort((a, b) => a.state.secondsLeft - b.state.secondsLeft)
     .slice(0, limit);
+}
+
+/**
+ * Betify's own live markets, by PDA. The on-chain discovery in
+ * fetchLiveMarkets only keeps the 50 soonest-ending of the thousands
+ * of live devnet markets, so our own markets (which end days or months
+ * out) get crowded out and never show in the Live tab. The Live tab
+ * pins these at the top: fetch their accounts in one batched call and
+ * keep only the ones still live (unresolved, unexpired). A PDA that
+ * isn't a market, is resolved, or already ended is dropped, never
+ * an error — a stale D1 row must not break the list.
+ */
+export async function fetchPinnedLiveMarkets(
+  client: PmAmmClient = getReadOnlyClient(),
+  pdas: string[],
+): Promise<LiveMarket[]> {
+  const keys: PublicKey[] = [];
+  for (const p of pdas) {
+    try {
+      keys.push(new PublicKey(p));
+    } catch {
+      // Not a valid PDA — skip it.
+    }
+  }
+  if (keys.length === 0) return [];
+  const now = Math.floor(Date.now() / 1000);
+  let accounts: (MarketAccount | null)[];
+  try {
+    accounts = await fetchMarkets(client, keys);
+  } catch {
+    return [];
+  }
+  const out: LiveMarket[] = [];
+  accounts.forEach((account, i) => {
+    if (!account) return;
+    const m = toLiveMarket(keys[i], account, now);
+    if (!m.account.resolved && !m.state.expired && m.state.secondsLeft > 0) {
+      out.push(m);
+    }
+  });
+  return out;
 }
 
 /** Resolved markets (for the claim list), newest-resolved first. */

@@ -58,6 +58,7 @@ import {
 } from "@/lib/betify-paper";
 import {
   fetchLiveMarkets,
+  fetchPinnedLiveMarkets,
   fetchPositions,
   fetchResolvedMarkets,
   formatTimeLeft,
@@ -545,25 +546,55 @@ export function PredictionMarkets({
         fetchLiveMarkets(client),
         fetchResolvedMarkets(client),
       ]);
-      setMarkets(live);
+      // Pin Betify's own live markets (from D1) at the top. On-chain
+      // discovery only keeps the 50 soonest-ending of the thousands of
+      // live devnet markets, so our own markets — which end days or
+      // months out — get crowded out and never show in the Live tab.
+      // Fetch their accounts in one batched call and prepend the ones
+      // still live (deduped against the discovery list). A failed
+      // pin fetch must never break the list — the discovery list
+      // still shows on its own.
+      let combined = live;
+      try {
+        const ownRes = await fetch("/api/markets/live?limit=50");
+        if (ownRes.ok) {
+          const ownData = (await ownRes.json()) as {
+            markets?: { marketId: string }[];
+          };
+          const ownPdas = (ownData.markets ?? []).map((m) => m.marketId);
+          if (ownPdas.length > 0) {
+            const pinned = await fetchPinnedLiveMarkets(client, ownPdas);
+            if (pinned.length > 0) {
+              const liveIds = new Set(live.map((m) => m.pda.toBase58()));
+              const extra = pinned.filter(
+                (m) => !liveIds.has(m.pda.toBase58()),
+              );
+              if (extra.length > 0) combined = [...extra, ...live];
+            }
+          }
+        }
+      } catch {
+        // pinned markets unavailable — discovery list stands alone
+      }
+      setMarkets(combined);
       setResolved(res);
       // Cover images for the displayed live markets (once per PDA).
-      void loadLiveImages(live.map((m) => m.pda.toBase58()));
+      void loadLiveImages(combined.map((m) => m.pda.toBase58()));
       // Keep the displayed list for the next cold load (best-effort).
-      void saveMarketSnapshot(client, live, res);
+      void saveMarketSnapshot(client, combined, res);
       // Remember what was seen, so expired markets can show up in
       // "Recently ended" later. Silent — never blocks the list.
-      setSeenMarkets((prev) => mergeSeenMarkets(prev, live));
+      setSeenMarkets((prev) => mergeSeenMarkets(prev, combined));
       // Record the displayed devnet markets in D1 (source 'seen')
       // so the scheduled agent ends them on time for EVERY user.
       // Fire-and-forget, throttled to once per 60s per session.
-      if (live.length > 0 && Date.now() - lastSeenPostRef.current >= 60_000) {
+      if (combined.length > 0 && Date.now() - lastSeenPostRef.current >= 60_000) {
         lastSeenPostRef.current = Date.now();
         fetch("/api/markets/seen", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            markets: live.map((m) => ({
+            markets: combined.map((m) => ({
               marketId: m.pda.toBase58(),
               question: m.name,
               expiresAt: m.expiresAtMs,
@@ -574,7 +605,7 @@ export function PredictionMarkets({
       setLoadError(null);
       setUpdatedAt(Date.now());
       if (signerPublicKey) {
-        const pos = await fetchPositions(client, [...live, ...res], signerPublicKey);
+        const pos = await fetchPositions(client, [...combined, ...res], signerPublicKey);
         setPositions(pos);
       }
     } catch (e) {

@@ -271,6 +271,12 @@ export function PredictionMarkets({
   const [positions, setPositions] = useState<Map<string, MarketPosition>>(new Map());
   const [loading, setLoading] = useState(!initialSnapshot);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // True once the first full discovery has answered. The Live tab must
+  // not show "No live markets" before then: discovery takes ~40s on the
+  // public RPC, and the 8s stuck-timeout drops the spinner early — so
+  // without this gate a slow (or stale-snapshot) load flashes a false
+  // empty state while the markets are still being fetched.
+  const [hasDiscovered, setHasDiscovered] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
 
   // Live clock for the countdowns (see lib/pm-amm useNow/liveTimeLeft):
@@ -611,6 +617,7 @@ export function PredictionMarkets({
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e));
     } finally {
+      setHasDiscovered(true);
       setLoading(false);
     }
   }, [signerPublicKey, loadLiveImages]);
@@ -2009,6 +2016,8 @@ export function PredictionMarkets({
                   Couldn&apos;t load markets: {loadError}
                 </CardContent>
               </Card>
+            ) : markets.length === 0 && !hasDiscovered ? (
+              <p className="px-1 text-sm text-muted-foreground">Loading devnet markets…</p>
             ) : markets.length === 0 ? (
               <Card className="py-0">
                 <CardContent className="px-4 py-3.5 text-sm text-muted-foreground">

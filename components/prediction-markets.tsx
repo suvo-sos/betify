@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { CircleAlertIcon, Loader2Icon } from "lucide-react";
 import { PublicKey } from "@solana/web3.js";
 import { decodeName, solscanTxUrl } from "@pm-amm/sdk";
@@ -119,7 +120,15 @@ interface UpcomingRow {
   resolutionCriteria: string | null;
   resolutionSource: string | null;
   imageUrl: string | null;
+  category: string | null;
+  // Real traded volume (mUSDC) from the stats rollup. 0 when nobody
+  // has traded — shown as $0, never invented.
+  volumeUsdc: number;
 }
+
+/** The five market shelves, matching the D1 category values. */
+const MARKET_CATEGORIES = ["Crypto", "Macro", "Politics", "Tech", "Culture"] as const;
+type MarketCategory = (typeof MARKET_CATEGORIES)[number];
 
 /** ms → "YYYY-MM-DDTHH:MM:SS" in LOCAL time, for datetime-local inputs. */
 function toLocalInput(ms: number): string {
@@ -295,6 +304,8 @@ export function PredictionMarkets({
   const [question, setQuestion] = useState("");
   const [endAt, setEndAt] = useState("");
   const [resolutionCriteria, setResolutionCriteria] = useState("");
+  // Which shelf the market sits on. Sent with the record POST.
+  const [createCategory, setCreateCategory] = useState<MarketCategory>("Crypto");
   // Cover image for the new market (Cloudinary upload or pasted link),
   // optional. Sent with the record POST when the market is listed.
   const [createImageUrl, setCreateImageUrl] = useState<string | null>(null);
@@ -428,6 +439,12 @@ export function PredictionMarkets({
   // listed but not on-chain yet. Loaded on mount, on the 20s poll,
   // and after any verify or open.
   const [upcoming, setUpcoming] = useState<UpcomingRow[]>([]);
+
+  // Category filter + sort for the Upcoming list (Opinion-style
+  // browse). "All" shows every category. Sort is client-side over
+  // the real volume from the API — 0 for markets nobody traded yet.
+  const [categoryFilter, setCategoryFilter] = useState<"All" | MarketCategory>("All");
+  const [upcomingSort, setUpcomingSort] = useState<"ending" | "volume" | "newest">("ending");
 
   // Cover images for live on-chain markets (PDA → image URL from D1).
   // The live list is driven by the chain, so D1 images are merged in
@@ -752,11 +769,27 @@ export function PredictionMarkets({
   }, []);
 
   // Search within the upcoming / ended lists, same as live.
+  // Category filter + sort apply on top of the search.
   const filteredUpcoming = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return upcoming;
-    return upcoming.filter((row) => row.question.toLowerCase().includes(q));
-  }, [upcoming, query]);
+    let rows = upcoming;
+    if (categoryFilter !== "All") {
+      rows = rows.filter((row) => row.category === categoryFilter);
+    }
+    if (q) {
+      rows = rows.filter((row) => row.question.toLowerCase().includes(q));
+    }
+    const sorted = [...rows];
+    if (upcomingSort === "volume") {
+      // Most traded first by real volume; ties fall back to soonest end.
+      sorted.sort((a, b) => b.volumeUsdc - a.volumeUsdc || a.expiresAt - b.expiresAt);
+    } else if (upcomingSort === "newest") {
+      sorted.sort((a, b) => b.createdAt - a.createdAt);
+    } else {
+      sorted.sort((a, b) => a.expiresAt - b.expiresAt);
+    }
+    return sorted;
+  }, [upcoming, query, categoryFilter, upcomingSort]);
 
   const filteredEnded = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1044,6 +1077,7 @@ export function PredictionMarkets({
               verifierApproved: false,
               verifierReason: result.reason,
               status: "rejected",
+              category: createCategory,
             }),
           });
         } catch (e) {
@@ -1096,6 +1130,7 @@ export function PredictionMarkets({
           verifierApproved: true,
           verifierReason: verifyResult.reason,
           status: "upcoming",
+          category: createCategory,
         }),
       });
       if (!recordRes.ok) throw new Error(`record ${recordRes.status}`);
@@ -1395,6 +1430,24 @@ export function PredictionMarkets({
     }
   }, []);
   loadUpcomingRef.current = loadUpcoming;
+
+  // Deep link from a market detail page: /home?market=<id> opens
+  // that market's paper-bet / open dialog once the list loads.
+  // Runs once per market id; the param is cleared from the URL so a
+  // refresh does not re-open it.
+  const deepLinkOpenedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const id = new URLSearchParams(window.location.search).get("market");
+    if (!id || deepLinkOpenedRef.current === id) return;
+    const row = upcoming.find((r) => r.marketId === id);
+    if (!row) return;
+    deepLinkOpenedRef.current = id;
+    setOpenRow(row);
+    setOpenError(null);
+    setOpenSig(null);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [upcoming]);
 
   /**
    * Your winnings: payouts for this wallet, computed by the
@@ -2019,9 +2072,45 @@ export function PredictionMarkets({
             but not on-chain yet, not tradeable. The creator opens the
             market on-chain at/after the start time. No empty state:
             when nothing is upcoming the tab is simply empty. */}
-        {listTab === "upcoming" && filteredUpcoming.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            {filteredUpcoming.map((row) => {
+        {listTab === "upcoming" ? (
+          <>
+            {/* Category filter chips + sort, Opinion-style browse. */}
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              {(["All", ...MARKET_CATEGORIES] as const).map((cat) => (
+                <Button
+                  key={cat}
+                  type="button"
+                  size="sm"
+                  variant={categoryFilter === cat ? "default" : "outline"}
+                  className="h-7 rounded-full px-3 text-[11px]"
+                  onClick={() => setCategoryFilter(cat)}
+                >
+                  {cat}
+                </Button>
+              ))}
+              <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
+                Sort:
+                <select
+                  value={upcomingSort}
+                  onChange={(e) =>
+                    setUpcomingSort(e.target.value as "ending" | "volume" | "newest")
+                  }
+                  className="h-7 rounded-md border bg-background px-1.5 text-[11px]"
+                  aria-label="Sort upcoming markets"
+                >
+                  <option value="ending">Ending soon</option>
+                  <option value="volume">Most volume</option>
+                  <option value="newest">Newest</option>
+                </select>
+              </span>
+            </div>
+            {filteredUpcoming.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No {categoryFilter === "All" ? "" : `${categoryFilter} `}markets right now.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {filteredUpcoming.map((row) => {
               const isOwn =
                 signerPublicKey !== null && row.creator === signerPublicKey.toBase58();
               const startMs = row.startTime ?? row.createdAt;
@@ -2033,10 +2122,20 @@ export function PredictionMarkets({
                     <MarketThumb imageUrl={row.imageUrl} question={row.question} />
                     <div className="flex min-w-0 flex-1 flex-col p-3.5">
                       <div className="mb-1.5 flex items-start justify-between gap-2">
-                        <span className="line-clamp-2 min-h-[2.75em] min-w-0 flex-1 text-[17px] font-semibold leading-snug">
+                        <Link
+                          href={`/market/${encodeURIComponent(row.marketId)}`}
+                          className="line-clamp-2 min-h-[2.75em] min-w-0 flex-1 text-[17px] font-semibold leading-snug hover:underline"
+                        >
                           {row.question}
+                        </Link>
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <Badge variant="outline">Upcoming</Badge>
+                          {row.category ? (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {row.category}
+                            </Badge>
+                          ) : null}
                         </span>
-                        <Badge variant="outline">Upcoming</Badge>
                       </div>
                       <div className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground">
                         <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
@@ -2049,6 +2148,11 @@ export function PredictionMarkets({
                         <span>Ends {new Date(row.expiresAt).toLocaleString()}</span>
                         <span>
                           By {row.creator.slice(0, 4)}…{row.creator.slice(-4)}
+                        </span>
+                        {/* Real traded volume (mUSDC). $0 when nobody has
+                            traded yet — shown as-is, never invented. */}
+                        <span className="whitespace-nowrap tabular-nums">
+                          Volume ${row.volumeUsdc.toLocaleString()}
                         </span>
                       </div>
                       {row.resolutionSource ? (
@@ -2091,8 +2195,10 @@ export function PredictionMarkets({
                   </CardContent>
                 </Card>
               );
-            })}
-          </div>
+                })}
+              </div>
+            )}
+          </>
         ) : null}
 
         {/* Ended tab — ended markets from D1 (own markets), plus
@@ -2911,6 +3017,31 @@ export function PredictionMarkets({
                       placeholder="Will SOL be above $70 by Friday?"
                       maxLength={64}
                     />
+                  </div>
+
+                  <div className="grid gap-3">
+                    <Label
+                      htmlFor="market-category"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      Category
+                    </Label>
+                    <select
+                      id="market-category"
+                      value={createCategory}
+                      onChange={(e) => {
+                        setCreateCategory(e.target.value as MarketCategory);
+                        setVerifyResult(null);
+                        setVerifyListed(false);
+                      }}
+                      className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                    >
+                      {MARKET_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">

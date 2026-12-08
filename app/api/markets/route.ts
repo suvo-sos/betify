@@ -49,6 +49,7 @@ export async function POST(req: Request) {
     verifierApproved?: boolean;
     verifierReason?: string;
     status?: string;
+    category?: string;
   } = {};
   try {
     body = (await req.json()) as typeof body;
@@ -108,6 +109,14 @@ export async function POST(req: Request) {
     typeof body.imageUrl === "string" && /^https?:\/\//i.test(body.imageUrl.trim())
       ? body.imageUrl.trim().slice(0, 500)
       : null;
+  // Category: one of the five shelves (Crypto, Macro, Politics, Tech,
+  // Culture). Anything else is dropped to NULL rather than stored.
+  const CATEGORIES = ["Crypto", "Macro", "Politics", "Tech", "Culture"] as const;
+  const category =
+    typeof body.category === "string" &&
+    (CATEGORIES as readonly string[]).includes(body.category.trim())
+      ? body.category.trim()
+      : null;
   const now = Date.now();
   const expiresAt = hasExpiresAt
     ? (expiresAtRaw as number)
@@ -123,10 +132,10 @@ export async function POST(req: Request) {
            (market_id, question, creator, created_at, expires_at, resolved,
             gatekeeper_approved, gatekeeper_reason, status, source,
             start_time, resolution_criteria, resolution_source,
-            verifier_approved, verifier_reason, image_url)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?)`,
+            verifier_approved, verifier_reason, image_url, category)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, status, startAt, resolutionCriteria, resolutionSource, verifierApproved, verifierReason, imageUrl)
+      .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, status, startAt, resolutionCriteria, resolutionSource, verifierApproved, verifierReason, imageUrl, category)
       .run();
     if (hasGatekeeper) {
       // The gatekeeper verdict belongs on the row even if the market

@@ -11,6 +11,8 @@ interface UpcomingRow {
   resolution_criteria: string | null;
   resolution_source: string | null;
   image_url: string | null;
+  category: string | null;
+  volume_usdc: number | null;
 }
 
 /**
@@ -33,11 +35,14 @@ export async function GET(req: Request) {
   try {
     const res = await db
       .prepare(
-        `SELECT market_id, question, creator, created_at, start_time,
-                expires_at, resolution_criteria, resolution_source, image_url
-         FROM prediction_markets
-         WHERE status = 'upcoming' AND resolved = 0 AND expires_at > ?
-         ORDER BY start_time ASC
+        `SELECT m.market_id, m.question, m.creator, m.created_at, m.start_time,
+                m.expires_at, m.resolution_criteria, m.resolution_source, m.image_url,
+                m.category,
+                COALESCE(s.total_volume_usdc, 0) AS volume_usdc
+         FROM prediction_markets m
+         LEFT JOIN prediction_market_stats s ON s.market_id = m.market_id
+         WHERE m.status = 'upcoming' AND m.resolved = 0 AND m.expires_at > ?
+         ORDER BY m.start_time ASC
          LIMIT ?`,
       )
       .bind(Date.now(), limit)
@@ -52,6 +57,10 @@ export async function GET(req: Request) {
       resolutionCriteria: r.resolution_criteria,
       resolutionSource: r.resolution_source,
       imageUrl: r.image_url ?? null,
+      category: r.category ?? null,
+      // Real volume from the stats rollup (real bets only). 0 when
+      // nobody has traded yet — shown as $0, never invented.
+      volumeUsdc: r.volume_usdc ?? 0,
     }));
     return NextResponse.json({ markets });
   } catch (err) {

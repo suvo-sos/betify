@@ -1,77 +1,121 @@
 # Betify
 
-**Solana prediction markets. Bet on what you believe.**
+**Verified markets. Clear winners.**
 
-Type a belief. Get a market. Betify turns plain-English convictions —
-"SOL is going up", "India wins the World Cup" — into real prediction-market
-positions on Solana, with paper trading and an AI agent that finds the market,
-sizes the bet, and watches it for you.
+Betify is a prediction market on Solana where an AI agent verifies every
+market before it opens and settles every winner with evidence. No more
+vague markets, rigged resolutions, or outcomes decided behind closed
+doors.
 
 Built for the **Solana Perps and Prediction Markets Hackathon** (Dec 2026).
 
+Live: **https://betify.suvo-pad.workers.dev**
+Demo video: **https://youtu.be/wzs4YM83Ksk**
+
+![Betify login hero](docs/screenshots/hero.png)
+
 ---
 
-## What it is
+## The problem
 
-Most trading apps make you hunt for the right market, read the odds, and
-figure out the size yourself. Betify flips that around: you say what
-you believe, the agent does the rest.
+Prediction markets today are broken in two places:
 
-- **Prediction markets** — bet YES or NO on real events. The price is the
-  probability: YES at 70¢ means the market thinks there's a 70% chance.
-- **Paper trading** — practice with virtual money and real prices. No wallet,
-  no SOL, no risk. The whole app works without connecting anything.
+1. **Anyone can list anything.** Vague, rigged, or unresolvable markets go
+   live, and traders only find out when their money is stuck.
+2. **Winners are decided by whoever shouts loudest.** Resolutions get
+   disputed, delayed, or decided by a vote that ignores the evidence —
+   even when the facts are public.
 
-## The idea: belief → trade
+## The fix: an agent Verification system
 
-1. You type a belief in plain words.
-2. The agent finds the matching prediction market.
-3. It tells you whether the odds are good, and suggests a size.
-4. You confirm. The bet is placed (paper, or on-chain with your wallet).
-5. The agent watches the position and signals when to exit.
+Betify's whole product is the agent Verification system. It governs the
+two moments that matter:
 
-No ticker hunting. No order-book jargon. Just what you believe, turned into
-a position.
+- **Market creation — the Verifier.** Before a market can exist, the
+  agent checks it against 5 checks (timing, clear YES/NO, real event,
+  timeframe, objective outcome). It gathers evidence first — the live
+  price for price markets, one web search for news markets — then files
+  a verdict. Garbage is rejected in milliseconds with no model call.
+  Only approved markets get listed.
+- **Winner finding — the Resolver.** When a market ends, the agent
+  decides YES, NO, or CANCEL against the same 5 checks, using the price
+  at the end time for price markets or one search plus page reads for
+  news markets. The verdict is recomputed server-side from the checks,
+  so a bad judge call can't file a wrong outcome. An auto-resolve cron
+  runs every 5 minutes so no market waits on a human.
 
-## Features
+Trading is the wrapper around that system — the agent is the product.
 
-**Trading**
-- Prediction markets: browse events, YES / NO odds, place a bet
-- Paper trading: virtual $1,000 mUSDC account, buy / sell at live prices,
-  holdings, trade history, total P&L in $ + %
+![Upcoming markets with category filters](docs/screenshots/predictions.png)
 
-**Terminal**
-- A Bloomberg-style terminal with 24 panels: news, AI analysis, profile,
-  financials, valuation, technicals (RSI / MACD / moving averages from real
-  price history), watchlist, price alerts, market overview, sector heatmap,
-  economic calendar, sentiment, short interest, analyst ratings, SEC filings
-- Free-form canvas: drag stock / market cards anywhere on a dotted canvas
-- Full-size candlestick charts with volume, crosshair OHLC, SMA, Bollinger,
-  RSI, MACD — touch-friendly (drag to pan, pinch to zoom)
+## What you can do
 
-**AI**
-- Six agents (General, Stats, Competitors, News, Chart, Support), each with
-  its own system prompt and tools
-- The agent reads your whole workspace — canvas, chart, holdings, trades —
-  so it answers with context, not guesses
-- Tool use is enforced: prices, news, financials and chart reads always come
-  from live data, never from memory
+**Predictions**
+- Browse markets by category — Crypto, Macro, Politics, Tech, Culture —
+  and sort by ending soon, most volume, or newest.
+- Every market shows real numbers only: volume is the actual traded
+  volume from the database, and it shows **$0** when nobody has traded
+  yet. Nothing is invented.
+- Open any market for its full detail page: the resolution rules, the
+  agent's verification, real stats (volume / traders / bets), the agent
+  event timeline, and recent bets.
 
-**Data — honest, no fake numbers**
-- Prices, charts and terminal data load through same-origin server routes
-  that fetch Yahoo Finance server-side (stocks) and Solana prediction
-  market data. If a source returns nothing, the panel says
-  "unavailable" instead of inventing a number.
+![A market's detail page](docs/screenshots/detail.png)
+
+**Create a market**
+- Write the question, pick a category and end date, add resolution
+  criteria. The Verify agent checks it live (5/5 checks, with evidence)
+  before it can be listed. The form's end date is authoritative — if
+  the question names a different date, the timeframe check fails.
+
+![The Verify agent approving a market](docs/screenshots/verify.png)
+
+**Trade**
+- On-chain YES/NO trades on Solana devnet via pm-AMM, with a real
+  connected wallet (Phantom / Solflare / WalletConnect) signing each
+  trade. A paper wallet is the fallback when no wallet is connected.
+- **Paper bets** — every Upcoming market has a Paper bet button, no SOL
+  needed. Paper bets settle against the agent's verdict when the market
+  ends, and winnings can be claimed.
+
+![Placing a paper bet](docs/screenshots/paperbet.png)
+
+**Positions** — your paper and on-chain positions with live P&L.
+**News** — market-moving headlines by region and industry.
+**Betify Predict God** — an AI assistant that answers market questions
+with live web search.
+
+## How it works
+
+```
+Create → Verify agent (5 checks, evidence first) → Approved → Upcoming
+Upcoming → creator opens on-chain at start time → Live (pm-AMM)
+Live → ends → Resolver agent (5 checks, end-time price / evidence)
+        → YES / NO / CANCEL → payouts computed → one-tap claim
+```
+
+- **Verifier** (`lib/agent-verify.ts`, `lib/agent-router.ts`): router-first.
+  Price questions go straight to the price with no web search, news
+  questions search once, existing markets are matched from the DB first,
+  garbage is rejected fast with no model call. Strict APPROVED / REJECTED.
+- **Resolver** (`lib/agent-resolve.ts`, `lib/agent-resolve-router.ts`):
+  same router-first shape, 5 checks (ended, evidence, clear, as-of-end,
+  justified). Price route uses the end-time price only; news route uses
+  one search plus page reads. Server-side `/api/agent` with a Zod-validated
+  `submit_verdict` tool; the verdict is recomputed from the checks.
+- **Auto-resolve cron** (`agent-cron/`, every 5 min): calls the live
+  `/api/agent` resolve endpoint for ended markets and records the verdict
+  in D1, so paper bets settle and payouts are computed without anyone
+  clicking anything.
+- **Models**: free-tier only (Kilo Gateway). No paid API key.
 
 ## Stack
 
 - Next.js 16 (App Router, TypeScript), React 19
 - Tailwind CSS 4, shadcn/ui, HugeIcons
-- Cloudflare Workers (OpenNext adapter) — live at
-  https://betify.suvo-pad.workers.dev
-- D1 database for paper trading, alerts, layouts and app state (syncs
-  across devices); Cloudflare KV for response caching
-- AI via OpenRouter + Kilo Gateway (free tier)
+- Cloudflare Workers (OpenNext adapter), D1 database, KV cache
+- pm-AMM on Solana devnet (`@pm-amm/sdk`) for on-chain markets
+- AI via Kilo Gateway (free tier) + Firecrawl (web search)
 
 ## Run it
 
@@ -84,6 +128,8 @@ Open http://localhost:3000.
 
 ## Deploy (Cloudflare Workers)
 
+Pushing to GitHub does **not** update the live site. Deploy with:
+
 ```bash
 npm run build
 npx opennextjs-cloudflare build
@@ -91,15 +137,24 @@ wrangler deploy
 ```
 
 `npm run build` alone does not rebuild `.open-next/` — always run the
-OpenNext build before deploying, or you ship stale code. Push changes to
-GitHub after finishing work.
+OpenNext build before deploying, or you ship stale code. The auto-resolve
+cron deploys separately from `agent-cron/` (site first, then cron).
+
+Wrangler needs `CLOUDFLARE_API_TOKEN` as an env var in non-interactive
+mode. The WalletConnect project ID lives in `.env.local` (gitignored) and
+must be present for the build to bake it in.
 
 ## Status
 
-- ✅ Terminal, canvas, charts, paper trading, AI agents — live
-- 🚧 Solana prediction markets — in progress for the hackathon
-- 🚧 Belief-to-trade agent — in progress for the hackathon
-- 🚧 Wallet connect (Phantom / Solflare) for real on-chain trades
+- ✅ Agent Verification system (Verifier + Resolver) — live
+- ✅ Predictions with categories, volume, sort — live
+- ✅ Market detail pages — live
+- ✅ Paper bets on Upcoming markets, with settlement — live
+- ✅ Real wallet connect on devnet — live
+- ✅ News, Positions, Predict God — live
+- ⚠️ On-chain trades need devnet SOL in the wallet (faucet:
+  faucet.solana.com). Without SOL, on-chain Buy/Create/Resolve/Claim
+  stay disabled and markets stay Upcoming.
 
 ## Contributing
 

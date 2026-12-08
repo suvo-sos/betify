@@ -48,6 +48,7 @@ export async function POST(req: Request) {
     gatekeeperReason?: string;
     verifierApproved?: boolean;
     verifierReason?: string;
+    verifierChecks?: unknown;
     status?: string;
     category?: string;
   } = {};
@@ -79,6 +80,29 @@ export async function POST(req: Request) {
   const verifierReason =
     typeof body.verifierReason === "string" && body.verifierReason.trim()
       ? body.verifierReason.trim().slice(0, 500)
+      : null;
+  // The Verifier's 5 checks, for the "View agent process" card. The
+  // client sends the checks the agent filed; the server validates the
+  // shape (max 5, each with id/name/passed/reason) and stores the JSON
+  // so the detail page can render the full process, not just the final
+  // verdict. Anything malformed is dropped, never stored.
+  const verifierChecks = Array.isArray(body.verifierChecks)
+    ? (body.verifierChecks as unknown[])
+        .filter(
+          (c): c is { id: unknown; name: unknown; passed: unknown; reason: unknown } =>
+            typeof c === "object" && c !== null,
+        )
+        .slice(0, 5)
+        .map((c) => ({
+          id: typeof c.id === "string" ? c.id.slice(0, 40) : "check",
+          name: typeof c.name === "string" ? c.name.slice(0, 80) : "Check",
+          passed: c.passed === true,
+          reason: typeof c.reason === "string" ? c.reason.slice(0, 500) : "",
+        }))
+    : [];
+  const gatekeeperChecks =
+    verifierChecks.length > 0
+      ? JSON.stringify(verifierChecks).slice(0, 10_000)
       : null;
   // Status is derived from the verifier, never trusted from the client:
   // POST only ever creates an Upcoming (approved) or Rejected row.
@@ -130,12 +154,12 @@ export async function POST(req: Request) {
       .prepare(
         `INSERT OR IGNORE INTO prediction_markets
            (market_id, question, creator, created_at, expires_at, resolved,
-            gatekeeper_approved, gatekeeper_reason, status, source,
+            gatekeeper_approved, gatekeeper_reason, gatekeeper_checks, status, source,
             start_time, resolution_criteria, resolution_source,
             verifier_approved, verifier_reason, image_url, category)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, status, startAt, resolutionCriteria, resolutionSource, verifierApproved, verifierReason, imageUrl, category)
+      .bind(marketId, question, creator, now, expiresAt, gatekeeperApproved, gatekeeperReason, gatekeeperChecks, status, startAt, resolutionCriteria, resolutionSource, verifierApproved, verifierReason, imageUrl, category)
       .run();
     if (hasGatekeeper) {
       // The gatekeeper verdict belongs on the row even if the market
@@ -147,11 +171,11 @@ export async function POST(req: Request) {
       await db
         .prepare(
           `UPDATE prediction_markets
-           SET gatekeeper_approved = ?, gatekeeper_reason = ?, status = ?,
+           SET gatekeeper_approved = ?, gatekeeper_reason = ?, gatekeeper_checks = COALESCE(?, gatekeeper_checks), status = ?,
                source = 'created', creator = ?
            WHERE market_id = ?`,
         )
-        .bind(gatekeeperApproved, gatekeeperReason, status, creator, marketId)
+        .bind(gatekeeperApproved, gatekeeperReason, gatekeeperChecks, status, creator, marketId)
         .run();
       // Agent workflow log: the gatekeeper is the agent's first step
       // for this market — approve or reject, with its reason.

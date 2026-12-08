@@ -13,6 +13,7 @@ interface MarketRow {
   run_trace: string | null;
   gatekeeper_approved: number | null;
   gatekeeper_reason: string | null;
+  gatekeeper_checks: string | null;
   status: string | null;
   image_url: string | null;
   category: string | null;
@@ -80,7 +81,8 @@ export async function GET(req: Request) {
       .prepare(
         `SELECT market_id, question, creator, created_at, expires_at,
                 resolved, verdict, resolved_at, run_trace,
-                gatekeeper_approved, gatekeeper_reason, status, image_url,
+                gatekeeper_approved, gatekeeper_reason, gatekeeper_checks,
+                status, image_url,
                 category, resolution_criteria, resolution_source
          FROM prediction_markets
          WHERE market_id = ?`,
@@ -119,6 +121,28 @@ export async function GET(req: Request) {
       )
       .bind(marketId)
       .all<BetRow>();
+    // The Verifier's 5 checks, stored as JSON by the create flow.
+    // Markets created before this landed (including the 15 curated
+    // ones) have none — the card then shows the verdict + reason only.
+    let gatekeeperChecks: { id: string; name: string; passed: boolean; reason: string }[] | null = null;
+    if (market.gatekeeper_checks) {
+      try {
+        const parsed = JSON.parse(market.gatekeeper_checks) as unknown;
+        if (Array.isArray(parsed)) {
+          gatekeeperChecks = parsed
+            .filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
+            .slice(0, 5)
+            .map((c) => ({
+              id: typeof c.id === "string" ? c.id : "check",
+              name: typeof c.name === "string" ? c.name : "Check",
+              passed: c.passed === true,
+              reason: typeof c.reason === "string" ? c.reason : "",
+            }));
+        }
+      } catch {
+        gatekeeperChecks = null;
+      }
+    }
     return NextResponse.json({
       market: {
         marketId: market.market_id,
@@ -133,6 +157,7 @@ export async function GET(req: Request) {
         gatekeeperApproved:
           market.gatekeeper_approved === null ? null : market.gatekeeper_approved === 1,
         gatekeeperReason: market.gatekeeper_reason,
+        gatekeeperChecks,
         status: market.status ?? "live",
         imageUrl: market.image_url ?? null,
         category: market.category ?? null,

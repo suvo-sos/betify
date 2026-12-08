@@ -1,12 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftIcon, Loader2Icon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, Loader2Icon, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { MarketThumb } from "@/components/market-banner";
+
+interface AgentCheck {
+  id: string;
+  name: string;
+  passed: boolean;
+  reason: string;
+}
 
 interface MarketDetailData {
   market: {
@@ -21,6 +35,7 @@ interface MarketDetailData {
     runTrace: string | null;
     gatekeeperApproved: boolean | null;
     gatekeeperReason: string | null;
+    gatekeeperChecks: AgentCheck[] | null;
     status: string;
     imageUrl: string | null;
     category: string | null;
@@ -42,6 +57,64 @@ interface MarketDetailData {
   bets: { user: string; side: string; amountUsdc: number; shares: number; createdAt: number }[];
 }
 
+interface ResolverStep {
+  kind: string;
+  text: string;
+  passed?: boolean;
+  skipped?: boolean;
+  sources?: { title: string; url: string; snippet: string }[];
+}
+
+/**
+ * The Resolver's run, as stored in run_trace: "check" steps carry the
+ * 5 resolution checks (passed/skipped + reason in the text), the
+ * "verdict" step carries the declared winner, and "result" steps carry
+ * the evidence sources the agent actually read.
+ */
+function parseResolverRun(raw: string | null): {
+  checks: (AgentCheck & { skipped?: boolean })[];
+  verdictText: string | null;
+  sources: { title: string; url: string }[];
+} {
+  const empty = { checks: [], verdictText: null, sources: [] };
+  if (!raw) return empty;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return empty;
+    const steps = parsed.filter(
+      (s): s is ResolverStep =>
+        typeof s === "object" && s !== null && typeof (s as { kind?: unknown }).kind === "string" && typeof (s as { text?: unknown }).text === "string",
+    );
+    const checks = steps
+      .filter((s) => s.kind === "check")
+      .map((s) => {
+        // Check steps are stored as "Name — reason".
+        const [name, ...rest] = s.text.split(" — ");
+        return {
+          id: name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          name: name.trim(),
+          passed: s.passed === true,
+          reason: rest.join(" — ").trim(),
+          ...(s.skipped ? { skipped: true as const } : {}),
+        };
+      });
+    const verdictStep = steps.find((s) => s.kind === "verdict");
+    const sources = steps
+      .filter((s) => s.kind === "result" && Array.isArray(s.sources))
+      .flatMap((s) => (s.sources ?? []).map((src) => ({ title: src.title, url: src.url })));
+    // Dedupe evidence links by URL, keep the first title.
+    const seen = new Set<string>();
+    const deduped = sources.filter((src) => {
+      if (!src.url || seen.has(src.url)) return false;
+      seen.add(src.url);
+      return true;
+    });
+    return { checks, verdictText: verdictStep?.text ?? null, sources: deduped };
+  } catch {
+    return empty;
+  }
+}
+
 /**
  * One market, full detail. Every number here is real: volume,
  * bettors and bet counts come from the D1 stats rollup (real bets
@@ -51,6 +124,7 @@ interface MarketDetailData {
 export default function MarketDetail({ marketId }: { marketId: string }) {
   const [data, setData] = useState<MarketDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [processOpen, setProcessOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +168,13 @@ export default function MarketDetail({ marketId }: { marketId: string }) {
   const volume = stats?.totalVolumeUsdc ?? 0;
   const bettors = stats?.bettors ?? 0;
   const betCount = stats?.betCount ?? 0;
+  // The Resolver's run for this market, if it has been resolved.
+  const resolverRun = useMemo(() => parseResolverRun(market.runTrace), [market.runTrace]);
+  const hasAgentData =
+    market.gatekeeperApproved !== null ||
+    market.gatekeeperChecks !== null ||
+    resolverRun.checks.length > 0 ||
+    resolverRun.verdictText !== null;
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-4 p-4">
@@ -127,6 +208,11 @@ export default function MarketDetail({ marketId }: { marketId: string }) {
               Paper bet on this market
             </Link>
           </Button>
+          {hasAgentData ? (
+            <Button variant="outline" className="h-11 w-full" onClick={() => setProcessOpen(true)}>
+              View agent process
+            </Button>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -215,6 +301,117 @@ export default function MarketDetail({ marketId }: { marketId: string }) {
           </CardContent>
         </Card>
       ) : null}
+
+      {/* Agent process: the full Verifier + Resolver run for this
+          market — every check with its pass/fail and reason, the
+          evidence the agent read, and the verdict it declared. */}
+      <Dialog open={processOpen} onOpenChange={setProcessOpen}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Agent process</DialogTitle>
+            <DialogDescription>
+              How the agent checked this market — before it opened, and after it ended.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-5">
+            {/* Verifier: ran at creation, decided whether this market
+                could exist at all. */}
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold">Verifier — before it opened</h3>
+              <p className="text-sm">
+                {market.gatekeeperApproved === null
+                  ? "No verifier verdict recorded."
+                  : market.gatekeeperApproved
+                    ? "Approved"
+                    : "Rejected"}
+                {market.gatekeeperReason ? ` — ${market.gatekeeperReason}` : ""}
+              </p>
+              {market.gatekeeperChecks && market.gatekeeperChecks.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {market.gatekeeperChecks.map((c) => (
+                    <li key={c.id} className="flex items-start gap-2 text-sm">
+                      {c.passed ? (
+                        <CheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <XIcon className="mt-0.5 size-4 shrink-0 text-red-500" />
+                      )}
+                      <span>
+                        <span className="font-medium">{c.name}</span>
+                        {c.reason ? <span className="text-muted-foreground"> — {c.reason}</span> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  The full 5-check breakdown wasn&apos;t recorded for this market — it was created before the check log was added. New markets show all 5 checks here.
+                </p>
+              )}
+            </section>
+
+            {/* Resolver: runs after the market ends and declares the
+                winner. Only present once the market is resolved. */}
+            {market.resolved || resolverRun.checks.length > 0 || resolverRun.verdictText ? (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-sm font-semibold">Resolver — after it ended</h3>
+                <p className="text-sm">
+                  {resolverRun.verdictText ??
+                    (market.verdict ? `Resolved ${market.verdict}` : "Not resolved yet.")}
+                  {market.resolvedAt ? (
+                    <span className="text-muted-foreground">
+                      {" "}· {new Date(market.resolvedAt).toLocaleString()}
+                    </span>
+                  ) : null}
+                </p>
+                {resolverRun.checks.length > 0 ? (
+                  <ul className="flex flex-col gap-2">
+                    {resolverRun.checks.map((c) => (
+                      <li key={c.id} className="flex items-start gap-2 text-sm">
+                        {c.skipped ? (
+                          <span className="mt-0.5 size-4 shrink-0 text-center text-muted-foreground">–</span>
+                        ) : c.passed ? (
+                          <CheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                        ) : (
+                          <XIcon className="mt-0.5 size-4 shrink-0 text-red-500" />
+                        )}
+                        <span>
+                          <span className="font-medium">{c.name}</span>
+                          {c.reason ? <span className="text-muted-foreground"> — {c.reason}</span> : null}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No check breakdown in the resolver run for this market.
+                  </p>
+                )}
+                {resolverRun.sources.length > 0 ? (
+                  <div className="flex flex-col gap-1">
+                    <h4 className="text-sm font-medium">Evidence the agent read</h4>
+                    <ul className="flex flex-col gap-1">
+                      {resolverRun.sources.map((s) => (
+                        <li key={s.url} className="text-sm">
+                          <a href={s.url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
+                            {s.title || s.url}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </section>
+            ) : (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-sm font-semibold">Resolver — after it ended</h3>
+                <p className="text-sm text-muted-foreground">
+                  Not ended yet. When this market ends, the Resolver runs automatically and declares the winner here.
+                </p>
+              </section>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

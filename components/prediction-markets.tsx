@@ -2730,7 +2730,7 @@ export function PredictionMarkets({
               the Verify / Close buttons fell below the viewport with no
               way to reach them. Header stays pinned. */}
           <DialogContent
-            className="w-full max-w-[calc(100%-2rem)] sm:max-w-[52rem] h-[min(85dvh,46rem)] grid-rows-[auto_minmax(0,1fr)] rounded-2xl bg-white dark:bg-[#252525] overflow-hidden"
+            className="w-full max-w-[calc(100%-2rem)] sm:max-w-[52rem] h-[min(78dvh,40rem)] grid-rows-[auto_minmax(0,1fr)_auto] rounded-2xl bg-white dark:bg-[#252525] overflow-hidden"
             aria-describedby={undefined}
           >
             <DialogHeader className="mb-1 gap-2 pb-1">
@@ -2933,23 +2933,6 @@ export function PredictionMarkets({
                     </Alert>
                   ) : null}
 
-                  <Separator />
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-9 rounded-full bg-[#ACEF3E] px-4 text-xs text-[#0c0e13] hover:bg-[#9fe040] dark:bg-[#ACEF3E] dark:text-[#0c0e13] dark:hover:bg-[#9fe040]"
-                      disabled={!burnerPublicKey || verifyBusy}
-                      onClick={startVerify}
-                    >
-                      {verifyBusy ? "Checking…" : "Verify market"}
-                      {verifyBusy ? (
-                        <Loader2Icon className="size-3.5 animate-spin" />
-                      ) : (
-                        <HugeIcon icon={CheckmarkSquare03Icon} size={13} />
-                      )}
-                    </Button>
-                  </div>
                 </div>
               ) : (
                 <div className="flex min-w-0 flex-col gap-3">
@@ -2971,8 +2954,8 @@ export function PredictionMarkets({
                     <Alert className="border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400">
                       <AlertTitle>Approved</AlertTitle>
                       <AlertDescription className="text-emerald-700/90 dark:text-emerald-400/90">
-                        All 10 checks passed. Tap Create below to list this market
-                        as Upcoming.
+                        All 10 checks passed. Tap Create market below to list it as
+                        Upcoming.
                       </AlertDescription>
                     </Alert>
                   ) : null}
@@ -2994,59 +2977,66 @@ export function PredictionMarkets({
                     running={verifyBusy}
                     title="Verifier agent run"
                   />
-                  <Separator />
-                  <div className="flex items-center justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8 rounded-full px-3 text-xs"
-                      onClick={() => setCreateTab("form")}
-                    >
-                      Back
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 rounded-full bg-[#ACEF3E] px-3 text-xs text-[#0c0e13] hover:bg-[#9fe040] dark:bg-[#ACEF3E] dark:text-[#0c0e13] dark:hover:bg-[#9fe040]"
-                      disabled={!burnerPublicKey || verifyBusy || verifyResult?.approved === true}
-                      onClick={() => void verifyMarket()}
-                    >
-                      {verifyBusy
-                        ? "Checking…"
-                        : verifyListed
-                          ? "Listed"
-                          : verifyResult?.approved
-                            ? "Approved"
-                            : !burnerPublicKey
-                              ? "Wallet…"
-                              : "Verify market"}
-                      {verifyBusy ? (
-                        <Loader2Icon className="size-3.5 animate-spin" />
-                      ) : (
-                        <HugeIcon icon={CheckmarkSquare03Icon} size={12} />
-                      )}
-                    </Button>
-                    {verifyResult && verifyResult.approved && !verifyListed ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-8 rounded-full px-3 text-xs"
-                        disabled={createBusy}
-                        onClick={() => void createVerifiedMarket()}
-                      >
-                        {createBusy ? (
-                          <Loader2Icon className="size-3.5 animate-spin" />
-                        ) : (
-                          <HugeIcon icon={PlusSignIcon} size={12} />
-                        )}
-                        {createBusy ? "Creating…" : "Create market"}
-                      </Button>
-                    ) : null}
-                  </div>
                 </div>
               )}
             </ScrollArea>
+            <div className="flex items-center justify-end gap-2 border-t pt-4">
+              {createTab === "verify" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 rounded-full px-4 text-xs"
+                  onClick={() => setCreateTab("form")}
+                >
+                  Back
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 rounded-full bg-[#ACEF3E] px-4 text-xs text-[#0c0e13] hover:bg-[#9fe040] dark:bg-[#ACEF3E] dark:text-[#0c0e13] dark:hover:bg-[#9fe040]"
+                disabled={
+                  createTab === "form"
+                    ? !burnerPublicKey || verifyBusy
+                    : !burnerPublicKey || verifyBusy || createBusy || verifyListed
+                }
+                onClick={() => {
+                  if (createTab === "form") {
+                    startVerify();
+                    return;
+                  }
+                  if (verifyResult?.approved && !verifyListed) {
+                    void createVerifiedMarket();
+                    return;
+                  }
+                  void verifyMarket();
+                }}
+              >
+                {createTab === "form" ? (
+                  verifyBusy ? "Checking…" : "Verify market"
+                ) : createBusy ? (
+                  "Creating…"
+                ) : verifyBusy ? (
+                  "Checking…"
+                ) : verifyListed ? (
+                  "Listed"
+                ) : verifyResult?.approved ? (
+                  "Create market"
+                ) : !burnerPublicKey ? (
+                  "Wallet…"
+                ) : (
+                  "Verify market"
+                )}
+                {verifyBusy || createBusy ? (
+                  <Loader2Icon className="size-3.5 animate-spin" />
+                ) : verifyResult?.approved && !verifyListed && createTab === "verify" ? (
+                  <HugeIcon icon={PlusSignIcon} size={13} />
+                ) : (
+                  <HugeIcon icon={CheckmarkSquare03Icon} size={13} />
+                )}
+              </Button>
+            </div>
           </DialogContent>
         </Dialog>
 

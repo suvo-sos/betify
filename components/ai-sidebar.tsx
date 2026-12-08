@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type ToolUIPart, type UIMessage } from "ai";
 import {
   AiBrain01Icon,
   AiChat02Icon,
@@ -44,17 +46,15 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai/conversation";
 import { AiPredictionWarning, Message, MessageAction, MessageActions, MessageContent, MessageResponse } from "@/components/ai/message";
+import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai/reasoning";
+import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from "@/components/ai/tool";
 import { AI_AGENTS, getAgent, type AiAgentId } from "@/lib/ai-agents";
 import { getSyncedValue, initSyncedState, setSyncedValue } from "@/lib/app-state";
 import { useErrorToasts } from "@/components/error-toasts";
 import { HugeIcon } from "./huge-icon";
 
 type Msg = { role: "user" | "assistant"; content: string };
-
-// One NDJSON event line from /api/ai.
-type AiStreamEvent = { t?: string; d?: string; id?: string; name?: string; query?: string };
 
 type Chat = {
   id: string;
@@ -145,6 +145,108 @@ function formatChatDate(ts: number): string {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+function textFromMessage(message: UIMessage): string {
+  if (!Array.isArray(message.parts)) return "";
+  return message.parts
+    .filter((p): p is { type: "text"; text: string } => p.type === "text" && typeof (p as { text?: unknown }).text === "string")
+    .map((p) => p.text)
+    .join("");
+}
+
+function hasVisibleParts(message: UIMessage): boolean {
+  if (!Array.isArray(message.parts)) return false;
+  return message.parts.some((part) => {
+    if (part.type === "text") return part.text.trim().length > 0;
+    if (part.type === "reasoning") return part.text.trim().length > 0;
+    return part.type.startsWith("tool-");
+  });
+}
+
+type WebSearchOutputView = {
+  query?: string;
+  note?: string;
+  results?: Array<{
+    title?: string;
+    url?: string;
+    snippet?: string;
+    source?: string;
+    publishedAt?: string | null;
+  }>;
+};
+
+// One tool card per web_search call, rendered with the AI Elements Tool
+// family. The model decides when to search; the card shows the query and
+// the sources it found while the answer streams below.
+function WebSearchTool({ part }: { part: ToolUIPart }) {
+  const input = (part.input ?? {}) as { query?: string };
+  const output =
+    part.state === "output-available"
+      ? ((part.output ?? null) as WebSearchOutputView | null)
+      : null;
+  const errorText = part.state === "output-error" ? part.errorText : undefined;
+  const results = Array.isArray(output?.results) ? output.results : [];
+
+  return (
+    <Tool defaultOpen={part.state === "output-available"}>
+      <ToolHeader
+        type={part.type}
+        state={part.state}
+        title={input.query ? `Web search: ${input.query}` : "Web search"}
+      />
+      <ToolContent>
+        <ToolInput input={part.input} />
+        {part.state === "output-available" ? (
+          <ToolOutput
+            errorText={errorText}
+            output={
+              results.length > 0 ? (
+                <ul className="flex flex-col gap-2.5 p-3">
+                  {results.map((r, i) => (
+                    <li key={`${r.url ?? "source"}-${i}`} className="flex flex-col gap-0.5">
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                      >
+                        {r.title || r.url}
+                      </a>
+                      {r.snippet ? (
+                        <span className="line-clamp-2 text-xs text-muted-foreground">
+                          {r.snippet}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="p-3 text-xs text-muted-foreground">
+                  {output?.note ?? "No results found."}
+                </p>
+              )
+            }
+          />
+        ) : null}
+      </ToolContent>
+    </Tool>
+  );
+}
+
+function toUiMessages(messages: Msg[]): UIMessage[] {
+  return messages.map((m, i) => ({
+    id: `m-${i}-${m.role}`,
+    role: m.role,
+    parts: [{ type: "text" as const, text: m.content }],
+  }));
+}
+
+function toStoredMessages(messages: UIMessage[]): Msg[] {
+  return messages
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .map((m) => ({ role: m.role as "user" | "assistant", content: textFromMessage(m) }))
+    .filter((m) => m.content.length > 0);
+}
+
 export type AiAttachment = { title: string; link: string; publisher?: string; publishedAt?: number | null; preview?: string };
 
 export function AiSidebar({
@@ -185,10 +287,7 @@ export function AiSidebar({
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const activeChat = chats.find((c) => c.id === activeId) ?? null;
-  const messages = activeChat?.messages ?? [];
   const agent = getAgent(agentId);
-  const [loading, setLoading] = React.useState(false);
-  const abortRef = React.useRef<AbortController | null>(null);
   const [copiedIdx, setCopiedIdx] = React.useState<number | null>(null);
   const [effort, setEffort] = React.useState(efforts[1].id);
   const currentEffort = efforts.find((e) => e.id === effort) ?? efforts[1];
@@ -198,19 +297,66 @@ export function AiSidebar({
   const [input, setInput] = React.useState("");
   const prefsInitRef = React.useRef(false);
   const historyLoadedRef = React.useRef(false);
+  const bottomRef = React.useRef<HTMLDivElement | null>(null);
+  const activeIdRef = React.useRef<string | null>(null);
 
   const { pushError } = useErrorToasts();
 
+  const agentRef = React.useRef(agentId);
+  const effortRef = React.useRef(effort);
+  React.useEffect(() => { agentRef.current = agentId; }, [agentId]);
+  React.useEffect(() => { effortRef.current = effort; }, [effort]);
+  React.useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+
+  const transport = React.useMemo(
+    () => new DefaultChatTransport({ api: "/api/ai" }),
+    [],
+  );
+
+  const { messages, setMessages, sendMessage, stop, status } = useChat({
+    transport,
+    onError: (err) => {
+      pushError(err.message || "AI request failed.");
+    },
+  });
+
+  const loading = status === "submitted" || status === "streaming";
+
+  // Follow the growing reply: run on every message update (each token),
+  // not just when a message is added/removed, so streamed text stays in
+  // view while it arrives.
+  React.useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, loading]);
+
+  // Persist the active chat whenever messages change.
+  React.useEffect(() => {
+    const chatId = activeIdRef.current;
+    if (!chatId) return;
+    const stored = toStoredMessages(messages);
+    setChats((prev) => {
+      const next = prev.map((c) =>
+        c.id === chatId ? { ...c, messages: stored, updatedAt: Date.now() } : c,
+      );
+      persistChats(next);
+      return next;
+    });
+  }, [messages]);
+
   const startNewChat = React.useCallback(() => {
     setActiveId(null);
+    activeIdRef.current = null;
+    setMessages([]);
     setHistoryOpen(false);
-  }, []);
+  }, [setMessages]);
 
   const openChat = React.useCallback((chat: Chat) => {
     setAgentId(chat.agentId);
     setActiveId(chat.id);
+    activeIdRef.current = chat.id;
+    setMessages(toUiMessages(chat.messages));
     setHistoryOpen(false);
-  }, []);
+  }, [setMessages]);
 
   const deleteChat = React.useCallback(
     (id: string) => {
@@ -219,22 +365,33 @@ export function AiSidebar({
         persistChats(next);
         return next;
       });
-      if (activeId === id) setActiveId(null);
+      if (activeId === id) {
+        setActiveId(null);
+        activeIdRef.current = null;
+        setMessages([]);
+      }
     },
-    [activeId],
+    [activeId, setMessages],
   );
 
   const switchAgent = React.useCallback(
     (id: AiAgentId) => {
       setAgentId(id);
-      // Open that agent's most recent chat, or a fresh one.
       setChats((prev) => {
         const latest = prev.filter((c) => c.agentId === id).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-        setActiveId(latest ? latest.id : null);
+        if (latest) {
+          setActiveId(latest.id);
+          activeIdRef.current = latest.id;
+          setMessages(toUiMessages(latest.messages));
+        } else {
+          setActiveId(null);
+          activeIdRef.current = null;
+          setMessages([]);
+        }
         return prev;
       });
     },
-    [],
+    [setMessages],
   );
 
   React.useEffect(() => {
@@ -243,7 +400,7 @@ export function AiSidebar({
       // Attached news is the Market Researcher's job.
       switchAgent("researcher");
     }
-  }, [attachment]);
+  }, [attachment, setOpen, switchAgent]);
 
   React.useEffect(() => {
     if (!historyLoadedRef.current) {
@@ -284,39 +441,23 @@ export function AiSidebar({
       const savedAgent = getSyncedValue("ai-sidebar-agent");
       if (savedEffort && efforts.some((e) => e.id === savedEffort)) setEffort(savedEffort);
       if (savedAgent && AI_AGENTS.some((a) => a.id === savedAgent)) setAgentId(savedAgent as AiAgentId);
-      setChats(parseChats(getSyncedValue(HISTORY_KEY)));
+      const loaded = parseChats(getSyncedValue(HISTORY_KEY));
+      setChats(loaded);
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // When the agent changes via the header, open that agent's latest
-  // chat (or a fresh one). The active chat's agent is kept in sync
-  // with the header when a chat is opened from history.
-  React.useEffect(() => {
-    if (!activeChat) return;
-    if (activeChat.agentId !== agentId) {
-      setAgentId(activeChat.agentId);
-    }
-  }, [activeChat, agentId]);
-
-  const stop = React.useCallback(() => {
-    abortRef.current?.abort();
-  }, []);
-
-  const send = async (text: string) => {
-    const trimmed = text.trim();
+  const handleSubmit = () => {
+    const trimmed = input.trim();
     if (!trimmed || loading) return;
     const attachmentText = attachment
       ? `\n\n[Attached news]\nTitle: ${attachment.title}\nPublisher: ${attachment.publisher || "Unknown"}\nDate: ${attachment.publishedAt ? new Date(attachment.publishedAt).toISOString() : "Unknown"}\nLink: ${attachment.link}\nPreview: ${attachment.preview || ""}`
       : "";
     const userContent = trimmed + attachmentText;
 
-    // First message in a fresh chat creates the chat (title = the
-    // first user message).
-    let chatId = activeId;
-    let baseMessages = messages;
+    let chatId = activeIdRef.current;
     if (!chatId) {
       chatId = newId();
       const now = Date.now();
@@ -330,132 +471,12 @@ export function AiSidebar({
       };
       setChats((prev) => [chat, ...prev]);
       setActiveId(chatId);
-      baseMessages = [];
+      activeIdRef.current = chatId;
     }
 
-    const nextMessages: Msg[] = [...baseMessages, { role: "user", content: userContent }];
-    const apiMessages: Msg[] = nextMessages;
-    const withAssistant: Msg[] = [...nextMessages, { role: "assistant", content: "" }];
-    setChats((prev) =>
-      prev.map((c) => (c.id === chatId ? { ...c, messages: withAssistant, updatedAt: Date.now() } : c)),
-    );
-    onClearAttachment?.();
-    setLoading(true);
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    try {
-      const res = await fetch("/api/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: apiMessages,
-          effort,
-          agent: agentId,
-        }),
-        signal: ctrl.signal,
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(data?.error || `Request failed (${res.status})`);
-      }
-      const setAssistant = (content: string) => {
-        setChats((prev) =>
-          prev.map((c) => {
-            if (c.id !== chatId) return c;
-            const copy = [...c.messages];
-            const last = copy.length - 1;
-            if (last >= 0 && copy[last].role === "assistant") copy[last] = { role: "assistant", content };
-            else copy.push({ role: "assistant", content });
-            return { ...c, messages: copy, updatedAt: Date.now() };
-          }),
-        );
-      };
-
-      // NDJSON event stream: {"t":"text","d":"..."} deltas append to the
-      // reply; {"t":"error"} reports a failed generation.
-      let acc = "";
-      const handleEventLine = (line: string) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        let ev: AiStreamEvent | null = null;
-        try {
-          ev = JSON.parse(trimmed) as AiStreamEvent;
-        } catch {
-          return;
-        }
-        if (!ev) return;
-        if (ev.t === "text" && typeof ev.d === "string") {
-          acc += ev.d;
-          setAssistant(acc);
-        } else if (ev.t === "error") {
-          throw new Error(typeof ev.d === "string" && ev.d ? ev.d : "AI request failed.");
-        }
-      };
-
-      if (!res.body) {
-        const textResp = await res.text();
-        for (const line of textResp.split("\n")) handleEventLine(line);
-        if (!acc.trim()) setAssistant("No response.");
-      } else {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let nl: number;
-          while ((nl = buf.indexOf("\n")) >= 0) {
-            handleEventLine(buf.slice(0, nl));
-            buf = buf.slice(nl + 1);
-          }
-        }
-        if (buf.trim()) handleEventLine(buf);
-        if (!acc.trim()) setAssistant("No response.");
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        // Stopped by the user — keep the partial reply, no error.
-        setChats((prev) =>
-          prev.map((c) => {
-            if (c.id !== chatId) return c;
-            const copy = [...c.messages];
-            const last = copy.length - 1;
-            if (last >= 0 && copy[last].role === "assistant" && !copy[last].content.trim()) {
-              copy.pop();
-            }
-            return { ...c, messages: copy, updatedAt: Date.now() };
-          }),
-        );
-      } else {
-        const msg = err instanceof Error ? err.message : "AI request failed.";
-        setChats((prev) =>
-          prev.map((c) => {
-            if (c.id !== chatId) return c;
-            const copy = [...c.messages];
-            const last = copy.length - 1;
-            if (last >= 0 && copy[last].role === "assistant") copy[last] = { role: "assistant", content: `Error: ${msg}` };
-            else copy.push({ role: "assistant", content: `Error: ${msg}` });
-            return { ...c, messages: copy, updatedAt: Date.now() };
-          }),
-        );
-      }
-    } finally {
-      setLoading(false);
-      abortRef.current = null;
-      // Persist the finished chat (history survives reloads and syncs).
-      setChats((prev) => {
-        persistChats(prev);
-        return prev;
-      });
-    }
-  };
-
-  const handleSubmit = () => {
-    if (!input.trim() || loading) return;
-    const text = input;
     setInput("");
-    void send(text);
+    onClearAttachment?.();
+    void sendMessage({ text: userContent }, { body: { agent: agentRef.current, effort: effortRef.current } });
   };
 
   const copyMessage = React.useCallback(async (content: string, idx: number) => {
@@ -471,7 +492,7 @@ export function AiSidebar({
   const panel = (
     <div className="flex h-full min-h-0 flex-col gap-2 p-2 sm:gap-3 sm:p-3">
       {/* Header — agent picker, new chat, history */}
-      <Card className="shrink-0 gap-0 bg-transparent py-0 shadow-none">
+      <Card className="shrink-0 gap-0 border-0 bg-transparent py-0 shadow-none">
         <CardContent className="flex items-center gap-2 p-2">
           {historyOpen ? (
             <>
@@ -493,8 +514,8 @@ export function AiSidebar({
             </>
           ) : (
             <>
-              <div className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg">
-                <HugeIcon icon={AiChat02Icon} size={18} />
+              <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+                <img src="/betify-mark-blue.svg" alt="Betify" className="size-7" />
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <Select
@@ -557,7 +578,7 @@ export function AiSidebar({
       </Card>
 
       {historyOpen ? (
-        <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-transparent py-0 shadow-none">
+        <Card className="min-h-0 flex-1 gap-0 overflow-hidden border-0 bg-transparent py-0 shadow-none">
           {chats.length === 0 ? (
             <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm">
               <HugeIcon icon={HistoryIcon} size={22} />
@@ -601,58 +622,79 @@ export function AiSidebar({
         </Card>
       ) : (
         <>
-          <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-transparent py-0 shadow-none">
-            <Conversation className="min-h-0 flex-1">
-              <ConversationContent className="gap-5 px-4 py-4">
+          <Card className="min-h-0 flex-1 gap-0 overflow-hidden border-0 bg-transparent py-0 shadow-none">
+            <ScrollArea className="h-full min-h-0 flex-1">
+              <div className="flex flex-col gap-5 px-4 py-4">
                 {messages.map((m, i) => {
-                    if (
-                      loading &&
-                      i === messages.length - 1 &&
-                      m.role === "assistant" &&
-                      !m.content
-                    )
-                      return null;
-                    if (m.role === "user") {
-                      return (
-                        <Message key={i} from="user">
-                          <MessageContent>{m.content}</MessageContent>
-                        </Message>
-                      );
-                    }
+                  const content = textFromMessage(m);
+                  if (m.role === "user") {
                     return (
-                      <Message key={i} from="assistant">
-                        <MessageContent>
-                          <MessageResponse>{m.content}</MessageResponse>
-                        </MessageContent>
-                        {m.content && (
-                          <MessageActions className="justify-end">
-                            <MessageAction
-                              tooltip="Copy"
-                              label="Copy message"
-                              onClick={() => void copyMessage(m.content, i)}
-                            >
-                              <HugeIcon
-                                icon={copiedIdx === i ? Tick01Icon : Copy01Icon}
-                                size={14}
-                              />
-                            </MessageAction>
-                          </MessageActions>
-                        )}
-                        {/* Warning label at the end of every AI reply
-                            (never on the user's own messages, and not
-                            on error / empty replies). It is UI only —
-                            not part of the message text. */}
-                        {m.content &&
-                          !m.content.startsWith("Error:") &&
-                          m.content !== "No response." && (
-                            <AiPredictionWarning />
-                          )}
+                      <Message key={m.id} from="user">
+                        <MessageContent>{content}</MessageContent>
                       </Message>
                     );
-                  })}
+                  }
+                  return (
+                    <Message key={m.id} from="assistant">
+                      <MessageContent>
+                        {m.parts.map((part, pi) => {
+                          if (part.type === "text") {
+                            if (!part.text.trim()) return null;
+                            return (
+                              <MessageResponse key={`${m.id}-text-${pi}`}>
+                                {part.text}
+                              </MessageResponse>
+                            );
+                          }
+                          if (part.type === "reasoning") {
+                            if (!part.text.trim()) return null;
+                            return (
+                              <Reasoning
+                                key={`${m.id}-reasoning-${pi}`}
+                                isStreaming={part.state === "streaming"}
+                              >
+                                <ReasoningTrigger />
+                                <ReasoningContent>{part.text}</ReasoningContent>
+                              </Reasoning>
+                            );
+                          }
+                          if (part.type === "tool-web_search") {
+                            return (
+                              <WebSearchTool
+                                key={part.toolCallId}
+                                part={part}
+                              />
+                            );
+                          }
+                          return null;
+                        })}
+                      </MessageContent>
+                      {content && (
+                        <MessageActions className="justify-between">
+                          {content.startsWith("Error:") || content === "No response." ? (
+                            <span />
+                          ) : (
+                            <AiPredictionWarning />
+                          )}
+                          <MessageAction
+                            tooltip="Copy"
+                            label="Copy message"
+                            onClick={() => void copyMessage(content, i)}
+                          >
+                            <HugeIcon
+                              icon={copiedIdx === i ? Tick01Icon : Copy01Icon}
+                              size={14}
+                            />
+                          </MessageAction>
+                        </MessageActions>
+                      )}
+                    </Message>
+                  );
+                })}
                 {loading &&
-                  messages[messages.length - 1]?.role === "assistant" &&
-                  !messages[messages.length - 1]?.content && (
+                  (!messages[messages.length - 1] ||
+                    messages[messages.length - 1].role !== "assistant" ||
+                    !hasVisibleParts(messages[messages.length - 1])) && (
                     <Message from="assistant">
                       <MessageContent>
                         <p className="text-muted-foreground flex items-center gap-2 text-sm">
@@ -662,9 +704,9 @@ export function AiSidebar({
                       </MessageContent>
                     </Message>
                   )}
-              </ConversationContent>
-              <ConversationScrollButton />
-            </Conversation>
+                <div ref={bottomRef} />
+              </div>
+            </ScrollArea>
           </Card>
 
           {/* Composer */}
@@ -675,7 +717,7 @@ export function AiSidebar({
               handleSubmit();
             }}
           >
-            <InputGroup className="bg-sidebar-accent">
+            <InputGroup className="rounded-2xl bg-sidebar-accent has-[[data-slot=input-group-control]:focus-visible]:border-input has-[[data-slot=input-group-control]:focus-visible]:ring-0">
               {attachment && (
                 <InputGroupAddon align="block-start">
                   <Attachment size="sm" className="max-w-full">
@@ -688,9 +730,7 @@ export function AiSidebar({
                         {[
                           attachment.publisher,
                           attachment.publishedAt
-                            ? new Date(
-                                attachment.publishedAt,
-                              ).toLocaleDateString()
+                            ? new Date(attachment.publishedAt).toLocaleDateString()
                             : null,
                         ]
                           .filter(Boolean)

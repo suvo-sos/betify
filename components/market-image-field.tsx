@@ -2,9 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Loader2Icon } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -21,18 +20,10 @@ import {
 } from "@/lib/market-image";
 
 /**
- * The image picker in the create-market dialogs (Predictions + Belief).
- * Optional, at most one image per market, two ways to add it:
- * (a) upload a file from the phone → stored on Cloudinary (unsigned
- * preset "Betify" on cloud q62ygkna; until the preset exists in the
- * Cloudinary dashboard the dialog says so instead of failing
- * silently),
- * (b) paste an image link → previewed, then used as-is.
- * The chosen URL is reported via onChange; null clears it.
- *
- * Built from shadcn/ui primitives: Label, a ButtonGroup for the
- * Upload / Paste-link switch, a dashed drop zone wrapping the file
- * Input, and an Alert when the upload fails.
+ * Compact cover-image picker for create-market dialogs. Optional, one
+ * image: upload a file (Cloudinary unsigned preset "Betify", cloud
+ * q62ygkna) or paste an image link. Reports the chosen URL via
+ * onChange; null clears it.
  */
 export function MarketImageField({
   value,
@@ -62,7 +53,6 @@ export function MarketImageField({
       }
     } finally {
       setUploading(false);
-      // Reset the input so picking the same file again still fires.
       if (fileRef.current) fileRef.current.value = "";
     }
   }
@@ -71,28 +61,28 @@ export function MarketImageField({
 
   return (
     <div className="grid gap-1.5">
-      <Label
-        htmlFor="market-image-file"
-        className="text-sm font-medium text-foreground"
-      >
+      <Label className="text-sm font-medium text-foreground">
         <HugeIcon icon={Image01Icon} size={15} />
-        Cover image (optional)
+        Cover image <span className="font-normal text-muted-foreground">(optional)</span>
       </Label>
 
       {value ? (
-        <div className="grid gap-1.5">
+        <div className="flex items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={value}
             alt="Market cover preview"
             draggable={false}
-            className="h-20 w-full rounded-lg object-cover"
+            className="size-10 shrink-0 rounded-md border object-cover"
           />
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            Image added
+          </span>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 justify-self-start px-2 text-xs"
+            className="h-8 shrink-0 px-2 text-xs"
             disabled={disabled}
             onClick={() => {
               onChange(null);
@@ -100,38 +90,45 @@ export function MarketImageField({
             }}
           >
             <HugeIcon icon={Cancel01Icon} size={13} />
-            Remove image
+            Remove
           </Button>
         </div>
-      ) : null}
-
-      <ButtonGroup className="w-full">
-        <Button
-          type="button"
-          variant={mode === "upload" ? "default" : "outline"}
-          size="sm"
-          className="h-8 flex-1 rounded-l-full text-xs"
-          disabled={disabled}
-          onClick={() => setMode("upload")}
-        >
-          <HugeIcon icon={Upload01Icon} size={13} />
-          Upload
-        </Button>
-        <Button
-          type="button"
-          variant={mode === "link" ? "default" : "outline"}
-          size="sm"
-          className="h-8 flex-1 rounded-r-full text-xs"
-          disabled={disabled}
-          onClick={() => setMode("link")}
-        >
-          <HugeIcon icon={Link01Icon} size={13} />
-          Paste link
-        </Button>
-      </ButtonGroup>
-
-      {mode === "upload" ? (
-        <>
+      ) : mode === "link" ? (
+        <div className="flex items-center gap-2">
+          <Input
+            value={linkInput}
+            onChange={(e) => setLinkInput(e.target.value)}
+            placeholder="https://…/image.jpg"
+            className="h-8 text-xs placeholder:text-muted-foreground/60"
+            inputMode="url"
+            disabled={disabled}
+            maxLength={500}
+          />
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 shrink-0"
+            disabled={disabled || !linkOk}
+            onClick={() => {
+              const url = normalizeImageUrl(linkInput);
+              if (url) onChange(url);
+            }}
+          >
+            Add
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 shrink-0 px-2"
+            disabled={disabled}
+            onClick={() => setMode("upload")}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
           <Input
             ref={fileRef}
             id="market-image-file"
@@ -141,70 +138,45 @@ export function MarketImageField({
             disabled={disabled || uploading}
             onChange={(e) => void onFilePicked(e.target.files?.[0])}
           />
-          <label
-            htmlFor="market-image-file"
-            aria-disabled={disabled || uploading}
-            className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-muted/30 px-3 py-2 text-center transition-colors hover:bg-muted/60 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8"
+            disabled={disabled || uploading}
+            onClick={() => fileRef.current?.click()}
           >
             {uploading ? (
-              <Loader2Icon className="size-4 animate-spin text-muted-foreground" />
+              <Loader2Icon className="size-3.5 animate-spin" />
             ) : (
-              <HugeIcon
-                icon={Upload01Icon}
-                size={15}
-                className="shrink-0 text-muted-foreground"
-              />
+              <HugeIcon icon={Upload01Icon} size={14} />
             )}
-            <span className="text-xs font-medium">
-              {uploading ? "Uploading…" : "Choose an image"}
-            </span>
-            <span className="truncate text-[11px] text-foreground">
-              JPG, PNG, WebP or GIF, under 5 MB
-            </span>
-          </label>
-          {uploadError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Upload failed</AlertTitle>
-              <AlertDescription>{uploadError}</AlertDescription>
-            </Alert>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <div className="flex gap-2">
-            <Input
-              value={linkInput}
-              onChange={(e) => setLinkInput(e.target.value)}
-              placeholder="https://…/image.jpg"
-              className="placeholder:text-muted-foreground/60"
-              inputMode="url"
-              disabled={disabled}
-              maxLength={500}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              className="shrink-0"
-              disabled={disabled || !linkOk}
-              onClick={() => {
-                const url = normalizeImageUrl(linkInput);
-                if (url) onChange(url);
-              }}
-            >
-              Use image
-            </Button>
-          </div>
-          {!linkOk && linkInput.trim() ? (
-            <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400">
-              <AlertTitle>That doesn&apos;t look like an image link</AlertTitle>
-              <AlertDescription className="text-amber-700/90 dark:text-amber-400/90">
-                Use a URL ending in .jpg, .png or .webp. Cloudinary links
-                always work.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-        </>
+            {uploading ? "Uploading…" : "Upload"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 px-2 text-muted-foreground"
+            disabled={disabled || uploading}
+            onClick={() => setMode("link")}
+          >
+            <HugeIcon icon={Link01Icon} size={14} />
+            Paste link
+          </Button>
+        </div>
       )}
+
+      {uploadError ? (
+        <Alert variant="destructive" className="py-2">
+          <AlertDescription>{uploadError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {mode === "link" && !value && !linkOk && linkInput.trim() ? (
+        <p className="text-xs text-muted-foreground">
+          Use a .jpg, .png, .webp, or Cloudinary link.
+        </p>
+      ) : null}
     </div>
   );
 }

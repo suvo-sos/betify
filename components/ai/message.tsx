@@ -344,7 +344,7 @@ export const MessageResponse = memo(
 MessageResponse.displayName = "MessageResponse";
 
 export const AI_PREDICTION_WARNING =
-  "AI predictions can be wrong — do your own research.";
+  "AI predictions can be wrong — use at your own risk.";
 
 // Small warning shown at the end of EVERY assistant reply in the
 // Betify AI assistant. Muted text + icon, not a banner — and never on
